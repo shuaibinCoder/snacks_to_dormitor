@@ -9,7 +9,7 @@ App({
       useCloud: true, // 仅本机演示时改为 false。
       backendProvider: 'cloudrun', // 冷启动默认 Java，管理员切换只影响本机本次运行。
       backendConfigured: false, startupState: 'idle',
-      cloudRun: { env: 'prod-d0gs4er2552d66779', service: 'springboot-7j2n', path: '/api/snacks' },
+      cloudRun: { env: 'prod-d7gxd4wxib91dfd2d', service: 'springboot-odu4', path: '/api/snacks' },
       appName: '宿舍补给站'
     }
     this._entryOptions = options

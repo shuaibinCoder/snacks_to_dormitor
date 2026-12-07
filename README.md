@@ -54,7 +54,7 @@
 
 Java 项目位于 `/Users/shuaibin/IdeaProjects/snacks_to_dormitor_end`，使用 Java 11 / Spring Boot / MyBatis / MySQL，独立实现原云函数的 45 个 action。原 `cloudfunctions/` 保留且不改动。Java 自动建表、迁移和启动数据初始化仍全部关闭。
 
-`miniprogram/app.js` 固定默认 `backendProvider: 'cloudrun'`，云托管环境 `prod-d0gs4er2552d66779`、服务 `springboot-7j2n`、业务路径 `/api/snacks`。服务名不是公网域名；管理页面只读显示地址。
+`miniprogram/app.js` 固定默认 `backendProvider: 'cloudrun'`，云托管环境 `prod-d7gxd4wxib91dfd2d`、服务 `springboot-odu4`、业务路径 `/api/snacks`。服务名不是公网域名；管理页面只读显示地址。
 
 #### 数据库准备
 
@@ -79,10 +79,10 @@ Java 项目位于 `/Users/shuaibin/IdeaProjects/snacks_to_dormitor_end`，使用
 - 可先只读验证微信链路。在微信开发者工具 Console 执行：
   ```js
   wx.cloud.callContainer({
-    config: { env: 'prod-d0gs4er2552d66779' },
+    config: { env: 'prod-d7gxd4wxib91dfd2d' },
     path: '/actuator/health/readiness',
     method: 'GET',
-    header: { 'X-WX-SERVICE': 'springboot-7j2n' }
+    header: { 'X-WX-SERVICE': 'springboot-odu4' }
   }).then(res => console.log('健康检查', res.statusCode, res.data))
     .catch(err => console.error('原始错误', err))
   ```

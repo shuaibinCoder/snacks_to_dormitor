@@ -185,8 +185,8 @@ function client({ role = 'SUPER_ADMIN', storage = new Map() } = {}) {
     if (kind === 'container') {
       assert.equal(opts.path, '/api/snacks')
       assert.equal(opts.method, 'POST')
-      assert.equal(opts.config.env, 'prod-d0gs4er2552d66779')
-      assert.equal(opts.header['X-WX-SERVICE'], 'springboot-7j2n')
+      assert.equal(opts.config.env, 'prod-d7gxd4wxib91dfd2d')
+      assert.equal(opts.header['X-WX-SERVICE'], 'springboot-odu4')
       assert.equal(opts.header['X-WX-OPENID'], undefined)
     }
     if (c.hook) {
