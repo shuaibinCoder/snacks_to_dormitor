@@ -16,7 +16,7 @@
         <view class="nearby-status" wx:elif="{{!locationApiAvailable}}">当前设备的微信不支持定位接口；开关仍可保存。</view>
         <view class="nearby-status" wx:elif="{{!nearbyReadyCount}}">暂无可推荐校区。请填写公开中心点，并确认该校区有上线店铺。</view>
         <view class="nearby-status" wx:else>当前版本包含定位能力，实际调用还需微信接口权限和用户授权。</view>
-        <view class="campus-hint">可推荐校区：{{nearbyReadyCount}} 个（有上线店铺且已填坐标）。开关控制首页左上角校区下拉中的入口。</view>
+        <view class="campus-hint">可推荐校区：{{nearbyReadyCount}} 个（有上线店铺且已填坐标）。开启后，首页校区下拉只列出定位点 3 公里内可推荐的校区；关闭后恢复手动选择。搜店不受影响。</view>
       </block>
     </view>
     <view class="card campus-form">
