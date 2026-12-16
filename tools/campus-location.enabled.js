@@ -7,4 +7,4 @@ function getPoint() {
   })
 }
 
-module.exports = { available, getPoint }
+module.exports = { included: true, available, getPoint }

@@ -21,7 +21,7 @@ if (command === 'enable') {
     delete app.permission[scope]
     if (!Object.keys(app.permission).length) delete app.permission
   }
-  fs.writeFileSync(driver, '// 定位待微信审核；此构建不打包定位 API。通过 tools/set-campus-location.js 启用。\nmodule.exports = { available: () => false }\n')
+  fs.writeFileSync(driver, '// 定位待微信审核；此构建不打包定位 API。通过 tools/set-campus-location.js 启用。\nmodule.exports = { included: false, available: () => false }\n')
 }
 if (declarations.length) app.requiredPrivateInfos = declarations
 else delete app.requiredPrivateInfos

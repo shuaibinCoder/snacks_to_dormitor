@@ -29,4 +29,4 @@ function nearbyCampuses(point, campuses, maxKm = 10) {
     .slice(0, 5).map(item => item.campus)
 }
 
-module.exports = { ALL_CAMPUSES, CHOOSE_CAMPUS, campusOptions, pickerCampus, nearbyCampuses }
+module.exports = { ALL_CAMPUSES, CHOOSE_CAMPUS, campusOptions, pickerCampus, validPoint, nearbyCampuses }

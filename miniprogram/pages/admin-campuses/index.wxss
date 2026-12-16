@@ -8,3 +8,8 @@
 .campus-list-title { margin:32rpx 0 16rpx; }
 .campus-item { padding:21rpx 26rpx; display:flex; justify-content:space-between; align-items:center; gap:20rpx; margin-bottom:16rpx; }
 .campus-edit { color:#b05021; font-size:25rpx; flex:none; }
+.nearby-settings { padding:26rpx 28rpx; margin-bottom:20rpx; }
+.nearby-settings-main { display:flex; align-items:center; justify-content:space-between; gap:20rpx; }
+.nearby-settings-label { margin-top:8rpx; color:#746359; font-size:24rpx; }
+.nearby-status { margin-top:18rpx; padding:15rpx 18rpx; border-radius:16rpx; color:#864c28; background:#fff4e9; font-size:24rpx; line-height:1.52; }
+.nearby-status-warning { color:#a43720; background:#fff0ec; }

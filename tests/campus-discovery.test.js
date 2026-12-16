@@ -15,6 +15,8 @@ const remote = { _id: 'far', schoolName: '远处大学', campusName: '西校区'
 const point = { latitude: 30, longitude: 120 }
 const key = 'snacks_home_campus:test'
 const select = index => ({ detail: { value: String(index) } })
+const tapCampus = id => ({ currentTarget: { dataset: { id } } })
+const setNearby = value => ({ detail: { value } })
 
 const plain = value => JSON.parse(JSON.stringify(value))
 function locationDriver(wx) {
@@ -22,7 +24,7 @@ function locationDriver(wx) {
   vm.runInNewContext(fs.readFileSync(require.resolve('../tools/campus-location.enabled'), 'utf8'), { wx, module })
   return module.exports
 }
-function mount(name, { rows = [a, b], custom, storage = new Map(), enableLocation = false, locFail = false } = {}) {
+function mount(name, { rows = [a, b], custom, storage = new Map(), enableLocation = false, nearbyEnabled = false, locFail = false } = {}) {
   const calls = [], toasts = [], navigations = []
   let page, actionSheet, modal, locationCalls = 0
   const wx = {
@@ -44,6 +46,7 @@ function mount(name, { rows = [a, b], custom, storage = new Map(), enableLocatio
       const result = custom(action, data)
       if (result !== undefined) return result
     }
+    if (action === 'getCampusDiscovery') return { campuses: rows, nearbyEnabled }
     if (action === 'listCampuses') return rows
     if (action === 'listStores') return [{ _id: 'shop', campusId: b._id }]
     if (action === 'getMyIdentity') return {}
@@ -54,7 +57,7 @@ function mount(name, { rows = [a, b], custom, storage = new Map(), enableLocatio
   const scoped = id => ({
     '../../utils/api': { request }, '../../utils/backend': { cacheKey: name => `${name}:test` },
     '../../utils/notifications': { refreshUnreadBadge() {} },
-    '../../utils/campus-location': enableLocation ? locationDriver(wx) : real('../../utils/campus-location')
+    '../../utils/campus-location': enableLocation ? locationDriver(wx) : { included: false, available: () => false }
   }[id] || real(id))
   vm.runInNewContext(fs.readFileSync(file, 'utf8'), { wx, require: scoped, Page: value => { page = value } }, { filename: file })
   page.setData = patch => Object.assign(page.data, patch)
@@ -75,7 +78,10 @@ test('唯一校区默认推荐，全部校区可记住，跨校搜店名，分�
   assert.deepEqual(first.calls.at(-1), ['listStores', { query: '跨校零食店' }])
   await first.page.clearSearch()
   assert.deepEqual(first.calls.at(-1), ['listStores', { campusId: b._id }])
-  await first.page.changeCampus(select(0))
+  first.page.toggleCampusMenu()
+  assert.equal(first.page.data.campusMenuOpen, true)
+  await first.page.changeCampus(tapCampus(''))
+  assert.equal(first.page.data.campusMenuOpen, false)
   const again = mount('home', { rows: [b], storage: first.storage })
   await again.page.refreshHome()
   assert.equal(again.page.data.campusId, '')
@@ -86,7 +92,7 @@ test('唯一校区默认推荐，全部校区可记住，跨校搜店名，分�
 test('目录不可用时仍加载店铺；慢返回的店铺请求不能覆盖新搜索', async () => {
   let resolveSlow
   const home = mount('home', { custom: (action, data) => {
-    if (action === 'listCampuses') return Promise.reject(new Error('目录不可用'))
+    if (action === 'getCampusDiscovery' || action === 'listCampuses') return Promise.reject(new Error('目录不可用'))
     if (action === 'listStores' && !data.query) return new Promise(resolve => { resolveSlow = resolve })
   } })
   const refresh = home.page.refreshHome()
@@ -103,25 +109,87 @@ test('位置推荐只选有坐标且在范围内的校区，先确认再保存�
   assert.deepEqual(nearbyCampuses(point, [a, c, remote, b]).map(item => item._id), [b._id, a._id])
   assert.equal(nearbyCampuses({ latitude: null, longitude: 120 }, [a]).length, 0)
   assert.equal(nearbyCampuses(point, Array(8).fill(b)).length, 5)
-  const nearby = mount('home', { enableLocation: true, rows: [a, c, remote, b] })
+  const nearby = mount('home', { enableLocation: true, nearbyEnabled: true, rows: [a, c, remote, b] })
   await nearby.page.refreshHome()
   assert.equal(nearby.page.data.showNearby, true)
   assert.equal(nearby.locationCalls(), 0)
   await nearby.page.findNearby()
   assert.equal(nearby.locationCalls(), 1)
   assert.deepEqual(plain(nearby.sheet().itemList), ['测试大学 · 本部', '测试大学 · 东校区'])
-  assert.deepEqual(nearby.calls, [['listCampuses', {}], ['listStores', {}]])
+  assert.deepEqual(nearby.calls, [['getCampusDiscovery', {}], ['listStores', {}]])
   assert.equal(nearby.storage.size, 0)
   await nearby.sheet().success({ tapIndex: 1 })
   assert.deepEqual(nearby.storage.get(key), { campusId: a._id })
   assert.deepEqual(nearby.calls.at(-1), ['listStores', { campusId: a._id }])
-  const denied = mount('home', { enableLocation: true, locFail: true })
+  const denied = mount('home', { enableLocation: true, nearbyEnabled: true, locFail: true })
   await denied.page.refreshHome()
   await denied.page.findNearby()
   assert.match(denied.toasts.at(-1), /手动选校区或搜店/)
   assert.equal(denied.storage.size, 0)
-  await denied.page.changeCampus(select(1))
+  await denied.page.changeCampus(tapCampus(a._id))
   assert.equal(denied.page.data.campusId, a._id)
+})
+
+test('运营开关、定位构建、可推荐校区缺任一项时不显示附近按钮，手动选择仍可用', async () => {
+  for (const options of [
+    { enableLocation: false, nearbyEnabled: true },
+    { enableLocation: true, nearbyEnabled: false },
+    { enableLocation: true, nearbyEnabled: true, rows: [c] },
+    { enableLocation: true, nearbyEnabled: true, custom: action => action === 'getCampusDiscovery' ? Promise.reject(new Error('旧后端')) : undefined }
+  ]) {
+    const home = mount('home', options)
+    await home.page.refreshHome()
+    assert.equal(home.page.data.showNearby, false)
+    assert.ok(home.page.data.campusChoices.length > 1)
+    home.page.toggleCampusMenu()
+    assert.equal(home.page.data.campusMenuOpen, true)
+    home.page.onHide()
+    assert.equal(home.page.data.campusMenuOpen, false)
+    await home.page.findNearby()
+    assert.equal(home.locationCalls(), 0)
+  }
+})
+
+test('首页刷新读取运营开关变化，关闭后不能发起新定位', async () => {
+  let nearbyEnabled = false
+  const home = mount('home', { enableLocation: true, custom: action => {
+    if (action === 'getCampusDiscovery') return { campuses: [b], nearbyEnabled }
+  } })
+  await home.page.refreshHome()
+  assert.equal(home.page.data.showNearby, false)
+  nearbyEnabled = true
+  await home.page.refreshHome()
+  assert.equal(home.page.data.showNearby, true)
+  nearbyEnabled = false
+  await home.page.refreshHome()
+  await home.page.findNearby()
+  assert.equal(home.locationCalls(), 0)
+  assert.equal(home.page.data.campusId, b._id)
+})
+
+test('管理员可预先保存运营开关，失败回滚；普通用户无管理入口', async () => {
+  let fail = false
+  const admin = mount('admin-campuses', { rows: [b, c], custom: (action, data) => {
+    if (action === 'getMyIdentity') return { platformRole: 'PLATFORM_ADMIN' }
+    if (action === 'setCampusLocationEnabled') {
+      return fail ? Promise.reject(new Error('写入失败')) : { nearbyEnabled: data.nearbyEnabled }
+    }
+  } })
+  await admin.page.loadData()
+  assert.equal(admin.page.data.locationIncluded, false)
+  assert.equal(admin.page.data.nearbyReadyCount, 1)
+  await admin.page.changeNearbyEnabled(setNearby(true))
+  assert.equal(admin.page.data.nearbyEnabled, true)
+  assert.deepEqual(admin.calls.at(-1), ['setCampusLocationEnabled', { nearbyEnabled: true }])
+  fail = true
+  await admin.page.changeNearbyEnabled(setNearby(false))
+  assert.equal(admin.page.data.nearbyEnabled, true)
+  assert.equal(admin.toasts.at(-1), '写入失败')
+
+  const denied = mount('admin-campuses')
+  await denied.page.loadData()
+  await denied.page.changeNearbyEnabled(setNearby(true))
+  assert.deepEqual(denied.calls, [['getMyIdentity', {}]])
 })
 
 test('入驻必选校区，旧申请需管理员补选后才发送审核请求', async () => {

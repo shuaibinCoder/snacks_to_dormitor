@@ -1,7 +1,32 @@
 <view class="hero">
-  <view class="hero-bubble bubble-one">🍿</view>
-  <view class="hero-bubble bubble-two">🥤</view>
+  <view class="hero-art"><view class="hero-bubble bubble-one">🍿</view><view class="hero-bubble bubble-two">🥤</view></view>
   <view class="hero-content">
+    <view wx:if="{{campusMenuOpen}}" class="campus-scrim" bindtap="closeCampusMenu"></view>
+    <view class="campus-nav {{campusMenuOpen ? 'campus-nav-open' : ''}}">
+      <view class="campus-anchor">
+        <view aria-role="button" hover-class="campus-control-pressed" class="campus-trigger {{campusMenuOpen ? 'campus-trigger-open' : ''}}" bindtap="toggleCampusMenu" aria-label="切换校区，当前{{campusLabel}}" aria-expanded="{{campusMenuOpen}}">
+          <view class="campus-pin"><view></view></view>
+          <text class="campus-current">{{campusLabel}}</text>
+          <view class="campus-chevron"></view>
+        </view>
+        <view wx:if="{{campusMenuOpen}}" class="campus-menu">
+          <view class="campus-menu-head"><text class="campus-menu-title">切换校区</text><text class="campus-menu-note">店名搜索不限校区</text></view>
+          <scroll-view scroll-y class="campus-menu-scroll">
+            <view aria-role="button" hover-class="campus-option-pressed" wx:for="{{campusChoices}}" wx:key="_id" data-id="{{item._id}}" bindtap="changeCampus" class="campus-option {{item._id === campusId ? 'campus-option-active' : ''}}">
+              <view class="campus-option-info">
+                <text class="campus-option-title">{{item.schoolName || item.label}}</text>
+                <text wx:if="{{item.campusName}}" class="campus-option-subtitle">{{item.campusName}}</text>
+              </view>
+              <text wx:if="{{item._id === campusId}}" class="campus-check">✓</text>
+            </view>
+          </scroll-view>
+          <view wx:if="{{campusChoices.length === 1}}" class="campus-menu-empty">暂无已开通校区，仍可直接搜店名。</view>
+        </view>
+      </view>
+      <view wx:if="{{showNearby}}" aria-role="button" class="nearby-button {{locating ? 'nearby-busy' : ''}}" aria-disabled="{{locating}}" hover-class="campus-control-pressed" bindtap="findNearby">
+        <text class="nearby-icon">⌖</text><text>{{locating ? '定位中…' : '找附近校区'}}</text>
+      </view>
+    </view>
     <view class="eyebrow">DORM SNACKS · 随叫随到</view>
     <view class="hero-title">今晚想吃点什么？</view>
     <view class="hero-subtitle">按校区逛店，也可以直接搜店名</view>
@@ -16,12 +41,6 @@
 </view>
 
 <view class="page home-page">
-  <view wx:if="{{campusChoices.length > 1}}" class="campus-card card">
-    <picker class="campus-picker" range="{{campusChoices}}" range-key="label" value="{{campusIndex}}" bindchange="changeCampus">
-      <view class="campus-caption">逛逛校区</view><view class="campus-name">{{campusLabel}} <text>⌄</text></view>
-    </picker>
-    <button wx:if="{{showNearby}}" class="nearby-button" disabled="{{locating}}" bindtap="findNearby">{{locating ? '定位中…' : '找附近校区'}}</button>
-  </view>
   <view class="quick-tip card">
     <view class="tip-icon">💬</view>
     <view class="tip-content">
