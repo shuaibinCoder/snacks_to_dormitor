@@ -12,9 +12,15 @@
   <view class="dashboard-body">
     <view class="shift-options card">
       <view class="shift-title">前台接单提醒</view>
-      <view class="shift-copy">营业并停留在工作台时约每 12 秒刷新；离开页面后请留意站内消息。</view>
+      <view class="shift-copy">营业时进入工作台会补提醒未提示的待接单，停留时约每 12 秒刷新。离开页面后请留意站内消息。</view>
       <view class="shift-row"><text>新订单提示音</text><switch checked="{{soundEnabled}}" data-kind="sound" color="#f36a2d" bindchange="saveAlertPreference" /></view>
       <view class="shift-row"><text>新订单震动</text><switch checked="{{vibrationEnabled}}" data-kind="vibration" color="#f36a2d" bindchange="saveAlertPreference" /></view>
+      <view class="shift-tests">
+        <button size="mini" class="shift-test" bindtap="playAlertSound">试听提示音</button>
+        <button size="mini" class="shift-test" bindtap="runAlertVibration">试震</button>
+      </view>
+      <view wx:if="{{soundFeedback}}" class="shift-copy shift-feedback">提示音：{{soundFeedback}}</view>
+      <view wx:if="{{vibrationFeedback}}" class="shift-copy shift-feedback">震动：{{vibrationFeedback}}</view>
       <view wx:if="{{refreshError}}" class="shift-copy shift-error">刷新失败：{{refreshError}}</view>
     </view>
     <view class="section-title dash-title">经营工具</view>

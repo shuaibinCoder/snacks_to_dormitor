@@ -4,3 +4,4 @@ page{background:#f4f3f0;}.dashboard-hero{padding:34rpx 32rpx 48rpx;background:li
 .shift-pending,.shift-new{margin-top:24rpx;padding:20rpx 24rpx;border-radius:20rpx;font-weight:800;}
 .shift-pending{display:flex;align-items:center;justify-content:space-between;gap:16rpx;background:#fff0da;color:#8a471e;}.shift-pending>text{font-size:21rpx;font-weight:600;}.shift-new{background:#fa8149;color:#28221c;}
 .shift-options{padding:26rpx;}.shift-title{font-weight:850;font-size:29rpx;}.shift-copy{font-size:22rpx;color:#756d65;line-height:1.55;margin:8rpx 0 12rpx;}.shift-row{display:flex;align-items:center;justify-content:space-between;padding:12rpx 0;border-top:1rpx solid #edeae7;}.shift-error{color:#a94137;}
+.shift-tests{display:flex;flex-wrap:wrap;gap:16rpx;margin-top:12rpx;}.shift-tests .shift-test{margin:0;color:#8a471e;background:#fff0da;}.shift-test::after{border:0;}.shift-feedback{overflow-wrap:anywhere;margin:12rpx 0 0;}

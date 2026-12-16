@@ -4,10 +4,10 @@ const fs = require('node:fs')
 const vm = require('node:vm')
 const { createRequire } = require('node:module')
 const { rebuildFromOrder } = require('../miniprogram/utils/reorder')
+const { cacheKey } = require('../miniprogram/utils/backend')
 
-function mount(name, { request, wx = {}, now = 1_000_000 } = {}) {
+function mount(name, { request, wx = {}, now = 1_000_000, storage = new Map() } = {}) {
   const timers = new Map()
-  const storage = new Map()
   let sequence = 0
   let page
   const start = (fn, delay, repeat = false) => {
@@ -37,6 +37,20 @@ function mount(name, { request, wx = {}, now = 1_000_000 } = {}) {
 }
 
 const store = id => ({ _id: id, approvalStatus: 'APPROVED', platformStatus: 'ACTIVE', isOpen: true })
+const remindedKey = id => cacheKey(`merchant_reminded_orders:${id}`)
+
+function alertDevice(events) {
+  return {
+    vibrateShort: ({ success }) => { events.push('vibrate'); success() },
+    createInnerAudioContext: () => {
+      let onPlay
+      return {
+        onPlay: callback => { onPlay = callback }, onError() {}, onEnded() {},
+        play: () => { events.push('play'); onPlay() }, destroy: () => events.push('destroy')
+      }
+    }
+  }
+}
 
 test('营业工作台按订单 ID 发现新单，不重复响铃，跳转查看且离开后停止', async () => {
   const calls = []
@@ -45,6 +59,7 @@ test('营业工作台按订单 ID 发现新单，不重复响铃，跳转查看�
   let unread = 1
   let snapshot = { pending: 1, pendingOrderIds: ['old'], oldestPendingCreatedAt: 930000, serverTime: 1000000 }
   const p = mount('merchant', {
+    storage: new Map([[remindedKey('shop'), ['old']]]),
     request: async action => {
       calls.push(action)
       if (action === 'getMyStore') return store('shop')
@@ -53,8 +68,7 @@ test('营业工作台按订单 ID 发现新单，不重复响铃，跳转查看�
       throw new Error(`unexpected action ${action}`)
     },
     wx: {
-      vibrateShort: () => sounds.push('vibrate'),
-      createInnerAudioContext: () => ({ onError() {}, play: () => sounds.push('play'), stop() {}, destroy: () => sounds.push('destroy') }),
+      ...alertDevice(sounds),
       navigateTo: ({ url }) => navigation.push(url)
     }
   })
@@ -71,6 +85,8 @@ test('营业工作台按订单 ID 发现新单，不重复响铃，跳转查看�
   assert.equal(p.page.data.noticeOrderId, 'new')
   assert.equal(p.page.data.unreadCount, 2)
   assert.deepEqual(sounds, ['vibrate', 'play'])
+  assert.match(p.page.data.soundFeedback, /已开始播放/)
+  assert.match(p.page.data.vibrationFeedback, /已接受短震请求/)
   p.page.openNewOrder()
   assert.equal(navigation[0], '/pages/order/index?id=new&mode=merchant')
   await p.run(12000)
@@ -79,6 +95,153 @@ test('营业工作台按订单 ID 发现新单，不重复响铃，跳转查看�
   p.page.onHide()
   assert.equal(p.timers.size, 0)
   assert.deepEqual(sounds, ['vibrate', 'play', 'destroy'])
+})
+
+test('先下单再打开工作台会补提醒，合并响一次，退出重进不重复', async () => {
+  const sounds = []
+  const storage = new Map([['merchant_shift_alerts', { sound: true, vibration: true }]])
+  let ids = ['newer', 'earlier', 'newer']
+  let shopId = 'shop'
+  const makeWorkbench = () => mount('merchant', {
+    storage,
+    wx: alertDevice(sounds),
+    request: async action => {
+      if (action === 'getMyStore') return store(shopId)
+      if (action === 'getMerchantStats') return { pending: 2, pendingOrderIds: ids }
+      if (action === 'getUnreadNotificationCount') return { total: 2 }
+      throw new Error(`unexpected action ${action}`)
+    }
+  })
+  const first = makeWorkbench()
+  await first.page.onShow()
+  assert.equal(first.page.data.noticeText, '还有 2 笔待接单')
+  assert.equal(first.page.data.noticeOrderId, 'newer')
+  assert.deepEqual(sounds, ['vibrate', 'play'])
+  first.page.onUnload()
+
+  const reopened = makeWorkbench()
+  await reopened.page.onShow()
+  assert.equal(reopened.page.data.noticeText, '')
+  assert.deepEqual(sounds, ['vibrate', 'play', 'destroy'])
+  reopened.page.onUnload()
+
+  // 不在工作台期间有新单；老单仍在列表中，但只补响新增的一笔。
+  ids = ['after-leaving', 'newer']
+  const returned = makeWorkbench()
+  await returned.page.onShow()
+  assert.equal(returned.page.data.noticeText, '还有 1 笔待接单')
+  assert.equal(returned.page.data.noticeOrderId, 'after-leaving')
+  assert.deepEqual(sounds.slice(-2), ['vibrate', 'play'])
+  returned.page.onUnload()
+
+  shopId = 'another-shop'
+  const anotherStore = makeWorkbench()
+  await anotherStore.page.onShow()
+  assert.equal(anotherStore.page.data.noticeText, '还有 2 笔待接单')
+  anotherStore.page.onUnload()
+})
+
+test('旧版 Java 统计没返回订单 ID 时，用商家待接单明细补提醒；打烊时不查询或标记', async () => {
+  let isOpen = false
+  const sounds = [], listCalls = []
+  const p = mount('merchant', {
+    wx: alertDevice(sounds),
+    storage: new Map([['merchant_shift_alerts', { sound: true, vibration: true }]]),
+    request: async (action, params) => {
+      if (action === 'getMyStore') return { ...store('shop'), isOpen }
+      if (action === 'getMerchantStats') return { pendingOrders: 1 }
+      if (action === 'getUnreadNotificationCount') return { total: 1 }
+      if (action === 'listOrders') {
+        listCalls.push(params.role)
+        return [{ _id: 'done', storeId: 'shop', status: 'COMPLETED' }, { _id: 'pending', storeId: 'shop', status: 'CREATED' }]
+      }
+      throw new Error(`unexpected action ${action}`)
+    }
+  })
+  await p.page.onShow()
+  assert.deepEqual(listCalls, [])
+  assert.deepEqual(sounds, [])
+  isOpen = true
+  await p.page.refresh(true)
+  assert.deepEqual(listCalls, ['merchant'])
+  assert.equal(p.page.data.noticeOrderId, 'pending')
+  assert.deepEqual(sounds, ['vibrate', 'play'])
+  await p.run(12000)
+  assert.deepEqual(sounds, ['vibrate', 'play'])
+  p.page.onHide()
+})
+
+function mountDeviceTest(wx) {
+  const calls = []
+  const p = mount('merchant', {
+    request: async action => {
+      calls.push(action)
+      if (action === 'getMyStore') return { ...store('shop'), isOpen: false }
+      if (action === 'getUnreadNotificationCount') return { total: 0 }
+      if (action === 'getMerchantStats') return { pending: 0 }
+      throw new Error(`unexpected action ${action}`)
+    },
+    wx
+  })
+  return { ...p, calls }
+}
+
+test('打烊且开关关闭时也可试听，显示音频错误码，不发业务请求', async () => {
+  let audio, failed, destroyed = 0
+  const p = mountDeviceTest({ createInnerAudioContext: () => {
+    audio = { onPlay() {}, onEnded() {}, play() {}, onError: callback => { failed = callback }, destroy: () => { destroyed++ } }
+    return audio
+  } })
+  await p.page.onShow()
+  const before = p.calls.length
+  p.page.playAlertSound()
+  assert.equal(audio.src, '/audio/order-chime.m4a')
+  assert.match(p.page.data.soundFeedback, /正在请求播放/)
+  failed({ errMsg: 'decode failed', errCode: 10003 })
+  assert.match(p.page.data.soundFeedback, /播放失败：decode failed.*10003/)
+  assert.equal(destroyed, 1)
+  assert.equal(p.page.data.soundEnabled, false)
+  assert.equal(p.calls.length, before)
+  assert.equal(p.timers.size, 0)
+})
+
+test('试震只在短震等级不兼容时降级一次，普通错误展示原始原因', async () => {
+  let shortFailure = 'vibrateShort:fail style is not support'
+  let longCalls = 0
+  const p = mountDeviceTest({
+    vibrateShort: ({ type, fail }) => {
+      assert.equal(type, 'medium')
+      fail({ errMsg: shortFailure })
+    },
+    vibrateLong: ({ success }) => { longCalls++; success() }
+  })
+  await p.page.onShow()
+  p.page.runAlertVibration()
+  assert.equal(longCalls, 1)
+  assert.match(p.page.data.vibrationFeedback, /已接受备用长震请求/)
+  assert.equal(p.page.data.vibrationEnabled, false)
+  shortFailure = 'vibrateShort:fail disabled by system'
+  p.page.runAlertVibration()
+  assert.equal(longCalls, 1)
+  assert.match(p.page.data.vibrationFeedback, /震动失败：.*disabled by system/)
+  assert.equal(p.timers.size, 0)
+})
+
+test('设备无回调会显示未确认；退出工作台后迟到的短震失败不再触发长震', async () => {
+  let failed, longCalls = 0
+  const p = mountDeviceTest({
+    vibrateShort: ({ fail }) => { failed = fail },
+    vibrateLong: () => { longCalls++ }
+  })
+  await p.page.onShow()
+  p.page.runAlertVibration()
+  await p.run(4000)
+  assert.match(p.page.data.vibrationFeedback, /未返回震动结果/)
+  p.page.runAlertVibration()
+  p.page.onHide()
+  failed({ errMsg: 'style is not support' })
+  assert.equal(longCalls, 0)
+  assert.equal(p.timers.size, 0)
 })
 
 test('工作台离开时忽略在途的轮询结果；打烊时不继续请求', async () => {
