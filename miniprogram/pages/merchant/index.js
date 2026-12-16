@@ -6,6 +6,33 @@ const POLL_DELAY = 12000
 const ALERT_PREFS = 'merchant_shift_alerts'
 const ALERT_CALLBACK_TIMEOUT = 4000
 const MAX_REMEMBERED_ALERTS = 300
+const ALERT_SOUNDS = [
+  { key: 'chime', label: '短提示音', path: '/audio/order-chime.m4a' },
+  { key: 'double', label: '双响提示', path: '/audio/order-double.m4a' },
+  { key: 'voice', label: '语音 · 你有新订单来了', path: '/audio/order-voice.m4a' }
+]
+const ALERT_VIBRATIONS = [
+  { key: 'short', label: '短震' },
+  { key: 'long', label: '长震' }
+]
+
+function readAlertPrefs() {
+  try {
+    const value = wx.getStorageSync(ALERT_PREFS)
+    if (value && typeof value === 'object' && !Array.isArray(value)) return value
+  } catch (error) { console.warn('读取接单提醒设置失败', error) }
+  return {}
+}
+
+function alertPrefsView(prefs) {
+  return {
+    soundEnabled: !!prefs.sound,
+    vibrationEnabled: !!prefs.vibration,
+    soundIndex: Math.max(0, ALERT_SOUNDS.findIndex(item => item.key === prefs.soundStyle)),
+    soundVolume: Number.isFinite(prefs.soundVolume) ? Math.round(Math.max(0, Math.min(100, prefs.soundVolume))) : 100,
+    vibrationIndex: Math.max(0, ALERT_VIBRATIONS.findIndex(item => item.key === prefs.vibrationStyle))
+  }
+}
 
 function pendingCount(stats) {
   return Number(stats.pending === undefined ? stats.pendingOrders : stats.pending) || 0
@@ -29,11 +56,13 @@ Page({
   data: {
     store: null, unreadCount: 0, stats: { pending: 0, delivering: 0, todayOrders: 0, lowStock: 0 },
     todayAmountText: '0.00', oldestWait: '', noticeText: '', noticeOrderId: '', refreshError: '',
-    soundEnabled: false, vibrationEnabled: false, soundFeedback: '', vibrationFeedback: '', toggling: false
+    ...alertPrefsView({}),
+    soundNames: ALERT_SOUNDS.map(item => item.label), vibrationNames: ALERT_VIBRATIONS.map(item => item.label),
+    soundFeedback: '', vibrationFeedback: '', toggling: false
   },
   onShow() {
-    const prefs = wx.getStorageSync(ALERT_PREFS) || {}
-    this.setData({ soundEnabled: !!prefs.sound, vibrationEnabled: !!prefs.vibration, soundFeedback: '', vibrationFeedback: '' })
+    this._alertPrefs = readAlertPrefs()
+    this.setData({ ...alertPrefsView(this._alertPrefs), soundFeedback: '', vibrationFeedback: '' })
     this._visible = true
     return this.refresh(true)
   },
@@ -44,8 +73,7 @@ Page({
     this._session = (this._session || 0) + 1
     clearTimeout(this._poll)
     this.releaseAlertAudio()
-    this._vibrationRequest = null
-    clearTimeout(this._vibrationTimer)
+    this.clearAlertVibrationRequest()
   },
   onPullDownRefresh() { this.refresh(true).finally(() => wx.stopPullDownRefresh()) },
   canMonitor(store) {
@@ -153,6 +181,12 @@ Page({
   playAlertSound() {
     if (!this._visible) return
     this.releaseAlertAudio()
+    const sound = ALERT_SOUNDS[this.data.soundIndex] || ALERT_SOUNDS[0]
+    const volume = this.data.soundVolume
+    if (volume === 0) {
+      this.setData({ soundFeedback: '提示音音量为 0%，调高后可播放。' })
+      return
+    }
     if (typeof wx.createInnerAudioContext !== 'function') {
       this.setData({ soundFeedback: '当前微信不支持小程序音频播放。' })
       return
@@ -179,44 +213,51 @@ Page({
         this.releaseAlertAudio()
       })
       audio.onEnded(() => { if (current()) this.releaseAlertAudio() })
-      audio.src = '/audio/order-chime.m4a'
+      audio.volume = volume / 100
+      audio.src = sound.path
       if (current()) audio.play()
     } catch (error) {
       this.setData({ soundFeedback: `播放失败：${alertError(error)}` })
       this.releaseAlertAudio()
     }
   },
+  clearAlertVibrationRequest() {
+    this._vibrationRequest = null
+    clearTimeout(this._vibrationTimer)
+  },
   runAlertVibration() {
     if (!this._visible) return
-    clearTimeout(this._vibrationTimer)
+    this.clearAlertVibrationRequest()
     const request = {}
     this._vibrationRequest = request
     const current = () => this._visible && this._vibrationRequest === request
     const finish = message => {
       if (!current()) return
-      clearTimeout(this._vibrationTimer)
-      this._vibrationRequest = null
+      this.clearAlertVibrationRequest()
       this.setData({ vibrationFeedback: message })
     }
-    if (typeof wx.vibrateShort !== 'function') {
-      finish('当前微信不支持小程序短震。')
+    const mode = ALERT_VIBRATIONS[this.data.vibrationIndex] || ALERT_VIBRATIONS[0]
+    const useLong = mode.key === 'long'
+    if (typeof (useLong ? wx.vibrateLong : wx.vibrateShort) !== 'function') {
+      finish(`当前微信不支持小程序${mode.label}。`)
       return
     }
     this.setData({ vibrationFeedback: '正在请求震动…' })
     this._vibrationTimer = setTimeout(() => finish('微信未返回震动结果，请重试。'), ALERT_CALLBACK_TIMEOUT)
+    const runLong = fallback => {
+      const failure = error => finish(`${fallback ? '短震等级不支持，备用长震也失败' : '长震失败'}：${alertError(error)}`)
+      const success = () => finish(fallback ? '短震等级不支持，微信已接受备用长震请求。' : '微信已接受长震请求；实际震感以手机为准。')
+      try { wx.vibrateLong({ success, fail: failure }) } catch (error) { failure(error) }
+    }
+    if (useLong) return runLong(false)
+
     let tryingLong = false
     const shortFailure = error => {
       if (!current() || tryingLong) return
       const detail = alertError(error)
       if (/style is not support|不支持设置震动等级/i.test(detail) && typeof wx.vibrateLong === 'function') {
         tryingLong = true
-        const longFailure = failure => finish(`短震等级不支持，备用长震也失败：${alertError(failure)}`)
-        try {
-          wx.vibrateLong({
-            success: () => finish('短震等级不支持，微信已接受备用长震请求。'),
-            fail: longFailure
-          })
-        } catch (failure) { longFailure(failure) }
+        runLong(true)
       } else finish(`震动失败：${detail}`)
     }
     try {
@@ -231,9 +272,33 @@ Page({
     const key = event.currentTarget.dataset.kind
     if (key !== 'sound' && key !== 'vibration') return
     const enabled = !!event.detail.value
-    const prefs = wx.getStorageSync(ALERT_PREFS) || {}
-    wx.setStorageSync(ALERT_PREFS, { ...prefs, [key]: enabled })
-    this.setData({ [`${key}Enabled`]: enabled })
+    if (!enabled && key === 'sound') this.releaseAlertAudio()
+    if (!enabled && key === 'vibration') this.clearAlertVibrationRequest()
+    this.updateAlertPrefs({ [key]: enabled }, { [`${key}Feedback`]: '' })
+  },
+  selectAlertSound(event) {
+    const choice = ALERT_SOUNDS[Number(event.detail.value)]
+    if (!choice) return
+    this.releaseAlertAudio()
+    this.updateAlertPrefs({ soundStyle: choice.key }, { soundFeedback: '' })
+  },
+  changeAlertVolume(event) {
+    const volume = Number(event.detail.value)
+    if (!Number.isFinite(volume)) return
+    this.releaseAlertAudio()
+    this.updateAlertPrefs({ soundVolume: Math.round(Math.max(0, Math.min(100, volume))) }, { soundFeedback: '' })
+  },
+  selectAlertVibration(event) {
+    const choice = ALERT_VIBRATIONS[Number(event.detail.value)]
+    if (!choice) return
+    this.clearAlertVibrationRequest()
+    this.updateAlertPrefs({ vibrationStyle: choice.key }, { vibrationFeedback: '' })
+  },
+  updateAlertPrefs(patch, feedback) {
+    const prefs = { ...(this._alertPrefs || readAlertPrefs()), ...patch }
+    this._alertPrefs = prefs
+    this.setData({ ...alertPrefsView(prefs), ...feedback })
+    try { wx.setStorageSync(ALERT_PREFS, prefs) } catch (error) { console.warn('保存接单提醒设置失败', error) }
   },
   async toggleOpen() {
     if (!this.data.store || this.data.toggling) return

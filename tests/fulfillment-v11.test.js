@@ -196,6 +196,7 @@ test('打烊且开关关闭时也可试听，显示音频错误码，不发业�
   const before = p.calls.length
   p.page.playAlertSound()
   assert.equal(audio.src, '/audio/order-chime.m4a')
+  assert.equal(audio.volume, 1)
   assert.match(p.page.data.soundFeedback, /正在请求播放/)
   failed({ errMsg: 'decode failed', errCode: 10003 })
   assert.match(p.page.data.soundFeedback, /播放失败：decode failed.*10003/)
@@ -203,6 +204,80 @@ test('打烊且开关关闭时也可试听，显示音频错误码，不发业�
   assert.equal(p.page.data.soundEnabled, false)
   assert.equal(p.calls.length, before)
   assert.equal(p.timers.size, 0)
+})
+
+test('提示音、音量和长震保存到本机，试听与轮询查到新单使用同一设置', async () => {
+  const storage = new Map([['merchant_shift_alerts', { sound: true, vibration: true }]])
+  const plays = [], vibrations = []
+  let ids = []
+  const makeWorkbench = () => mount('merchant', {
+    storage,
+    request: async action => {
+      if (action === 'getMyStore') return store('shop')
+      if (action === 'getMerchantStats') return { pending: ids.length, pendingOrderIds: ids }
+      if (action === 'getUnreadNotificationCount') return { total: ids.length }
+      throw new Error(`unexpected action ${action}`)
+    },
+    wx: {
+      vibrateShort: () => vibrations.push('short'),
+      vibrateLong: ({ success }) => { vibrations.push('long'); success() },
+      createInnerAudioContext: () => {
+        let onPlay
+        return {
+          onPlay: callback => { onPlay = callback }, onError() {}, onEnded() {}, destroy() {},
+          play() { plays.push([this.src, this.volume]); onPlay() }
+        }
+      }
+    }
+  })
+  const p = makeWorkbench()
+  await p.page.onShow()
+  assert.equal(p.page.data.soundNames.length, 3)
+  assert.equal(p.page.data.soundIndex, 0)
+  assert.equal(p.page.data.vibrationIndex, 0)
+  p.page.selectAlertSound({ detail: { value: '2' } })
+  p.page.changeAlertVolume({ detail: { value: 65 } })
+  p.page.selectAlertVibration({ detail: { value: '1' } })
+  assert.deepEqual(plays, [])
+  assert.deepEqual(vibrations, [])
+  p.page.playAlertSound()
+  p.page.runAlertVibration()
+  assert.deepEqual(plays, [['/audio/order-voice.m4a', 0.65]])
+  assert.deepEqual(vibrations, ['long'])
+  assert.match(p.page.data.vibrationFeedback, /已接受长震请求/)
+  p.page.onUnload()
+
+  const reopened = makeWorkbench()
+  await reopened.page.onShow()
+  assert.equal(reopened.page.data.soundIndex, 2)
+  assert.equal(reopened.page.data.soundVolume, 65)
+  assert.equal(reopened.page.data.vibrationIndex, 1)
+  assert.equal(reopened.page.data.soundEnabled, true)
+  assert.equal(reopened.page.data.vibrationEnabled, true)
+  ids = ['new-order']
+  await reopened.run(12000)
+  assert.equal(reopened.page.data.noticeOrderId, 'new-order')
+  assert.deepEqual(plays, [['/audio/order-voice.m4a', 0.65], ['/audio/order-voice.m4a', 0.65]])
+  assert.deepEqual(vibrations, ['long', 'long'])
+
+  reopened.page.selectAlertSound({ detail: { value: '1' } })
+  reopened.page.playAlertSound()
+  assert.deepEqual(plays[2], ['/audio/order-double.m4a', 0.65])
+  reopened.page.changeAlertVolume({ detail: { value: 0 } })
+  ids = ['muted-order', 'new-order']
+  await reopened.run(12000)
+  assert.equal(reopened.page.data.noticeOrderId, 'muted-order')
+  assert.match(reopened.page.data.soundFeedback, /音量为 0%/)
+  assert.equal(plays.length, 3)
+  assert.equal(vibrations.length, 3)
+  reopened.page.onUnload()
+})
+
+test('三个内置提示音均有非空音频资源', () => {
+  for (const name of ['order-chime.m4a', 'order-double.m4a', 'order-voice.m4a']) {
+    const path = require.resolve(`../miniprogram/audio/${name}`)
+    assert.ok(fs.statSync(path).size > 0, name)
+  }
 })
 
 test('试震只在短震等级不兼容时降级一次，普通错误展示原始原因', async () => {
