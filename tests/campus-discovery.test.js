@@ -340,7 +340,9 @@ test('地图选点和首页模糊定位独立打包，共用的权限描述不�
     }
     const app = () => JSON.parse(fs.readFileSync(path.join(temp, 'miniprogram/app.json'), 'utf8'))
     const code = file => fs.readFileSync(path.join(temp, 'miniprogram/utils', file), 'utf8')
+    const fuzzyInitiallyEnabled = (app().requiredPrivateInfos || []).includes('getFuzzyLocation')
     for (const [cmd, hasFuzzy, hasMap] of [
+      ['disable-map', fuzzyInitiallyEnabled, false],
       ['enable', true, false], ['enable-map', true, true], ['enable-map', true, true],
       ['disable', false, true], ['disable-map', false, false], ['enable', true, false],
       ['enable-map', true, true], ['disable-map', true, false]
@@ -351,9 +353,7 @@ test('地图选点和首页模糊定位独立打包，共用的权限描述不�
       assert.equal(!!app().permission?.['scope.userLocation']?.desc, hasFuzzy || hasMap)
       if (hasMap) assert.match(app().permission['scope.userLocation'].desc, /管理员/)
       assert.equal(code('campus-location.js').includes('wx.getFuzzyLocation'), hasFuzzy)
-      if (fs.existsSync(path.join(temp, 'miniprogram/utils/campus-map-picker.js'))) {
-        assert.equal(code('campus-map-picker.js').includes('wx.chooseLocation'), hasMap)
-      }
+      assert.equal(code('campus-map-picker.js').includes('wx.chooseLocation'), hasMap)
     }
   } finally { fs.rmSync(temp, { recursive: true, force: true }) }
 })

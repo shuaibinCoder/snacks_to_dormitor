@@ -59,10 +59,11 @@
   "lazyCodeLoading": "requiredComponents",
   "permission": {
     "scope.userLocation": {
-      "desc": "仅用于推荐附近有店铺的校区，不保存你的位置"
+      "desc": "用于推荐附近校区和管理员设置校区中心点"
     }
   },
   "requiredPrivateInfos": [
-    "getFuzzyLocation"
+    "getFuzzyLocation",
+    "chooseLocation"
   ]
 }
