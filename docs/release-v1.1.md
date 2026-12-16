@@ -11,6 +11,8 @@
 
 ## 发布顺序（先 Java 后小程序）
 
+**发布前**在完整的 Java 仓库中，对待部署的同一提交用 Java 11 执行 `mvn -B -ntp clean verify`，先通过单测与 V1/V2 文件结构检查。云托管只构建镜像，不重复跑这些测试。
+
 1. 先准备目标 **Java MySQL** 的表结构：
    - **空的新库**：选中目标库，完整执行一次 [V1 初始化 SQL](/Users/shuaibin/IdeaProjects/snacks_to_dormitor_end/src/main/resources/db/migration/V1__snacks_business.sql) 即可建表，已包含接单超时结构，不执行 V2。
    - **已执行旧版 V1 的库**：先备份，再按 [V2 存量库升级 SQL](/Users/shuaibin/IdeaProjects/snacks_to_dormitor_end/sql/upgrade/V2__order_accept_deadline.sql) 的注释检查 `orders.acceptDeadlineAt` 与 `idx_orders_accept_deadline`。两项都缺时手工执行一次 V2；仅缺一项时只执行对应的变更；都已匹配则跳过。不要重跑 V1 或启用自动迁移。已有订单的默认截止值为 `0`，不会因本次升级而超时关闭。
