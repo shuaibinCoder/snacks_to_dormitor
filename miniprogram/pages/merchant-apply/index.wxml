@@ -5,6 +5,7 @@
     <view wx:if="{{application}}" class="status-card status-{{application.statusTone}}">
       <view class="status-top"><view><view class="status-eyebrow">MERCHANT APPLICATION</view><view class="status-title">{{application.statusText}}</view></view><view class="status-icon">{{application.status === 'APPROVED' ? '🎉' : application.status === 'REJECTED' ? '📄' : '☎️'}}</view></view>
       <view class="status-message">{{application.publicMessage}}</view>
+      <view wx:if="{{!editable && campusLabel}}" class="status-message">服务校区：{{campusLabel}}</view>
       <view wx:if="{{application.status === 'PAYMENT_PENDING'}}" class="payment-box"><text>线下入驻费用</text><view>¥{{application.feeAmountText}}</view><text>{{application.paymentInstruction}}</text></view>
       <view class="progress">
         <view class="progress-item {{application.currentStep >= 1 ? 'done' : ''}}"><text>1</text><label>提交</label></view>
@@ -33,6 +34,13 @@
         <view class="form-row"><text class="form-label">营业时间</text><input class="form-input" value="{{businessHours}}" data-field="businessHours" bindinput="onField" /></view>
       </view>
 
+      <view class="section-label">服务校区（必填）</view>
+      <view class="form-card">
+        <picker wx:if="{{campusChoices.length > 1}}" range="{{campusChoices}}" range-key="label" value="{{campusIndex}}" bindchange="changeCampus">
+          <view class="form-row"><text class="form-label">服务校区</text><text class="form-input">{{campusLabel || '请选择学校与校区'}} ›</text></view>
+        </picker>
+        <view wx:else class="form-row"><text>{{campusLoadError ? '校区加载失败，请下拉重试' : '暂未配置校区，请联系平台添加'}}</text></view>
+      </view>
       <view class="section-label">经营与配送</view>
       <view class="form-card">
         <view class="form-row"><text class="form-label">服务说明</text><input class="form-input" placeholder="如：本栋宿舍配送" value="{{serviceDescription}}" data-field="serviceDescription" bindinput="onField" /></view>

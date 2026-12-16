@@ -1,15 +1,36 @@
 const api = require('../../utils/api')
+const { CHOOSE_CAMPUS, campusOptions, pickerCampus } = require('../../utils/campus')
 const { formatTime } = require('../../utils/format')
 
 Page({
-  data: { stores: [], loading: true, canManage: false },
+  data: { stores: [], loading: true, canManage: false, campusChoices: [], assigning: false },
   onShow() { this.loadData() },
   onPullDownRefresh() { this.loadData().finally(() => wx.stopPullDownRefresh()) },
   async loadData() {
     try {
-      const [stores, identity] = await Promise.all([api.request('listAdminStores'), api.request('getMyIdentity')])
-      this.setData({ stores: stores.map(item => ({ ...item, updatedAtText: formatTime(item.updatedAt || item.createdAt) })), canManage: ['PLATFORM_ADMIN', 'SUPER_ADMIN'].includes(identity.platformRole), loading: false })
+      const [stores, identity, directory] = await Promise.all([
+        api.request('listAdminStores'), api.request('getMyIdentity'), api.request('listCampuses', { scope: 'directory' }).catch(() => [])
+      ])
+      const campusChoices = [CHOOSE_CAMPUS, ...campusOptions(directory)]
+      const labels = new Map(campusChoices.map(item => [item._id, item.label]))
+      this.setData({ stores: stores.map(item => ({ ...item, campusLabel: labels.get(item.campusId) || '', updatedAtText: formatTime(item.updatedAt || item.createdAt) })), canManage: ['PLATFORM_ADMIN', 'SUPER_ADMIN'].includes(identity.platformRole), campusChoices, loading: false })
     } catch (error) { this.setData({ loading: false }); wx.showToast({ title: error.message || '加载失败', icon: 'none' }) }
+  },
+  changeCampus(event) {
+    if (!this.data.canManage || this.data.assigning) return
+    const campus = pickerCampus(this.data.campusChoices, event)
+    const store = this.data.stores.find(item => item._id === event.currentTarget.dataset.id)
+    if (!campus || !campus._id || !store || campus._id === store.campusId) return
+    wx.showModal({ title: '确认服务校区', content: `将「${store.name}」归入「${campus.label}」？`, success: async result => {
+      if (!result.confirm || this.data.assigning) return
+      this.setData({ assigning: true })
+      try {
+        await api.request('setStoreCampus', { storeId: store._id, campusId: campus._id })
+        await this.loadData()
+        wx.showToast({ title: '服务校区已更新' })
+      } catch (error) { wx.showToast({ title: error.message || '设置失败', icon: 'none' }) }
+      finally { this.setData({ assigning: false }) }
+    } })
   },
   preview(event) { wx.navigateTo({ url: `/pages/store/index?id=${event.currentTarget.dataset.id}` }) },
   toggle(event) {

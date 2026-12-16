@@ -1,0 +1,171 @@
+const assert = require('node:assert/strict')
+const test = require('node:test')
+const fs = require('node:fs')
+const os = require('node:os')
+const path = require('node:path')
+const vm = require('node:vm')
+const { createRequire } = require('node:module')
+const { execFileSync } = require('node:child_process')
+const { nearbyCampuses } = require('../miniprogram/utils/campus')
+
+const a = { _id: 'east', schoolName: '测试大学', campusName: '东校区', latitude: 30.01, longitude: 120 }
+const b = { _id: 'main', schoolName: '测试大学', campusName: '本部', latitude: 30, longitude: 120 }
+const c = { _id: 'manual', schoolName: '另一大学', campusName: '本部', latitude: null, longitude: null }
+const remote = { _id: 'far', schoolName: '远处大学', campusName: '西校区', latitude: 31, longitude: 120 }
+const point = { latitude: 30, longitude: 120 }
+const key = 'snacks_home_campus:test'
+const select = index => ({ detail: { value: String(index) } })
+
+const plain = value => JSON.parse(JSON.stringify(value))
+function locationDriver(wx) {
+  const module = { exports: {} }
+  vm.runInNewContext(fs.readFileSync(require.resolve('../tools/campus-location.enabled'), 'utf8'), { wx, module })
+  return module.exports
+}
+function mount(name, { rows = [a, b], custom, storage = new Map(), enableLocation = false, locFail = false } = {}) {
+  const calls = [], toasts = [], navigations = []
+  let page, actionSheet, modal, locationCalls = 0
+  const wx = {
+    getStorageSync: key => storage.get(key), setStorageSync: (key, value) => storage.set(key, plain(value)),
+    showToast: options => toasts.push(options.title), showActionSheet: options => { actionSheet = options },
+    showModal: options => { modal = options },
+    showLoading() {}, hideLoading() {}, setNavigationBarTitle() {},
+    navigateTo: ({ url }) => navigations.push(url),
+    getFuzzyLocation: ({ type, success, fail }) => {
+      locationCalls++
+      assert.equal(type, 'gcj02')
+      if (locFail) fail({ errMsg: 'permission denied' })
+      else success(point)
+    }
+  }
+  async function request(action, data = {}) {
+    calls.push([action, plain(data)])
+    if (custom) {
+      const result = custom(action, data)
+      if (result !== undefined) return result
+    }
+    if (action === 'listCampuses') return rows
+    if (action === 'listStores') return [{ _id: 'shop', campusId: b._id }]
+    if (action === 'getMyIdentity') return {}
+    throw new Error(`Unexpected action ${action}`)
+  }
+  const file = require.resolve(`../miniprogram/pages/${name}/index`)
+  const real = createRequire(file)
+  const scoped = id => ({
+    '../../utils/api': { request }, '../../utils/backend': { cacheKey: name => `${name}:test` },
+    '../../utils/notifications': { refreshUnreadBadge() {} },
+    '../../utils/campus-location': enableLocation ? locationDriver(wx) : real('../../utils/campus-location')
+  }[id] || real(id))
+  vm.runInNewContext(fs.readFileSync(file, 'utf8'), { wx, require: scoped, Page: value => { page = value } }, { filename: file })
+  page.setData = patch => Object.assign(page.data, patch)
+  return { page, calls, storage, toasts, navigations, sheet: () => actionSheet, modal: () => modal, locationCalls: () => locationCalls }
+}
+
+test('唯一校区默认推荐，全部校区可记住，跨校搜店名，分享不依赖定位', async () => {
+  const first = mount('home', { rows: [b] })
+  first.page.onLoad({ storeId: 'shop-share' })
+  await first.page.refreshHome()
+  assert.deepEqual(first.navigations, ['/pages/store/index?id=shop-share'])
+  assert.equal(first.page.data.campusId, b._id)
+  assert.deepEqual(first.calls.at(-1), ['listStores', { campusId: b._id }])
+  assert.equal(first.page.data.stores[0].campusLabel, '测试大学 · 本部')
+  assert.equal(first.page.data.showNearby, false)
+  first.page.onInput({ detail: { value: ' 跨校零食店 ' } })
+  await first.page.onSearch()
+  assert.deepEqual(first.calls.at(-1), ['listStores', { query: '跨校零食店' }])
+  await first.page.clearSearch()
+  assert.deepEqual(first.calls.at(-1), ['listStores', { campusId: b._id }])
+  await first.page.changeCampus(select(0))
+  const again = mount('home', { rows: [b], storage: first.storage })
+  await again.page.refreshHome()
+  assert.equal(again.page.data.campusId, '')
+  assert.deepEqual(again.calls.at(-1), ['listStores', {}])
+  assert.equal(first.locationCalls(), 0)
+})
+
+test('目录不可用时仍加载店铺；慢返回的店铺请求不能覆盖新搜索', async () => {
+  let resolveSlow
+  const home = mount('home', { custom: (action, data) => {
+    if (action === 'listCampuses') return Promise.reject(new Error('目录不可用'))
+    if (action === 'listStores' && !data.query) return new Promise(resolve => { resolveSlow = resolve })
+  } })
+  const refresh = home.page.refreshHome()
+  await new Promise(resolve => setImmediate(resolve))
+  await home.page.onInput({ detail: { value: '可乐' } })
+  await home.page.onSearch()
+  resolveSlow([{ _id: 'stale' }])
+  await refresh
+  assert.equal(home.page.data.stores[0]._id, 'shop')
+  assert.equal(home.page.data.showNearby, false)
+})
+
+test('位置推荐只选有坐标且在范围内的校区，先确认再保存校区 ID，坐标不发请求也不写缓存', async () => {
+  assert.deepEqual(nearbyCampuses(point, [a, c, remote, b]).map(item => item._id), [b._id, a._id])
+  assert.equal(nearbyCampuses({ latitude: null, longitude: 120 }, [a]).length, 0)
+  assert.equal(nearbyCampuses(point, Array(8).fill(b)).length, 5)
+  const nearby = mount('home', { enableLocation: true, rows: [a, c, remote, b] })
+  await nearby.page.refreshHome()
+  assert.equal(nearby.page.data.showNearby, true)
+  assert.equal(nearby.locationCalls(), 0)
+  await nearby.page.findNearby()
+  assert.equal(nearby.locationCalls(), 1)
+  assert.deepEqual(plain(nearby.sheet().itemList), ['测试大学 · 本部', '测试大学 · 东校区'])
+  assert.deepEqual(nearby.calls, [['listCampuses', {}], ['listStores', {}]])
+  assert.equal(nearby.storage.size, 0)
+  await nearby.sheet().success({ tapIndex: 1 })
+  assert.deepEqual(nearby.storage.get(key), { campusId: a._id })
+  assert.deepEqual(nearby.calls.at(-1), ['listStores', { campusId: a._id }])
+  const denied = mount('home', { enableLocation: true, locFail: true })
+  await denied.page.refreshHome()
+  await denied.page.findNearby()
+  assert.match(denied.toasts.at(-1), /手动选校区或搜店/)
+  assert.equal(denied.storage.size, 0)
+  await denied.page.changeCampus(select(1))
+  assert.equal(denied.page.data.campusId, a._id)
+})
+
+test('入驻必选校区，旧申请需管理员补选后才发送审核请求', async () => {
+  const ap = mount('merchant-apply', { rows: [b], custom: (action, data) => {
+    if (action === 'submitMerchantApplication') return { ...data.application, status: 'SUBMITTED' }
+  } })
+  await ap.page.loadData()
+  ap.page.setData({ storeName: '测试店', ownerName: '同学', phone: '13800000000' })
+  await ap.page.submit()
+  assert.match(ap.toasts.at(-1), /请选择服务校区/)
+  assert.equal(ap.page.data.campusChoices[0]._id, '')
+  ap.page.changeCampus(select(1))
+  await ap.page.submit()
+  const submit = ap.calls.find(([action]) => action === 'submitMerchantApplication')
+  assert.equal(submit[1].application.campusId, b._id)
+
+  const admin = mount('admin-application', { custom: (action) => {
+    if (action === 'getMyIdentity') return { platformRole: 'PLATFORM_ADMIN' }
+    if (action === 'getMerchantApplicationDetail') return { application: { status: 'PAID', storeName: '旧店' } }
+    if (action === 'approveMerchantApplication') return true
+  } })
+  await admin.page.loadData()
+  admin.page.approve()
+  assert.match(admin.toasts.at(-1), /请先确认服务校区/)
+  admin.page.chooseLegacyCampus(select(1))
+  admin.page.approve()
+  assert.match(admin.modal().content, /东校区/)
+  await admin.modal().success({ confirm: true })
+  assert.equal(admin.calls.find(([action]) => action === 'approveMerchantApplication')[1].campusId, a._id)
+})
+
+test('关闭定位的构建不声明也不打包定位 API，打开脚本可配套恢复', () => {
+  const temp = fs.mkdtempSync(path.join(os.tmpdir(), 'campus-location-test-'))
+  try {
+    for (const dir of ['tools', 'miniprogram', 'miniprogram/utils']) fs.mkdirSync(path.join(temp, dir))
+    for (const file of ['miniprogram/app.json', 'tools/campus-location.enabled.js', 'tools/set-campus-location.js']) {
+      fs.copyFileSync(path.resolve(__dirname, '..', file), path.join(temp, file))
+    }
+    const app = () => JSON.parse(fs.readFileSync(path.join(temp, 'miniprogram/app.json'), 'utf8'))
+    const driver = () => fs.readFileSync(path.join(temp, 'miniprogram/utils/campus-location.js'), 'utf8')
+    for (const cmd of ['disable', 'enable', 'enable', 'disable']) {
+      execFileSync(process.execPath, [path.join(temp, 'tools/set-campus-location.js'), cmd])
+      assert.equal((app().requiredPrivateInfos || []).filter(name => name === 'getFuzzyLocation').length, cmd === 'enable' ? 1 : 0)
+      assert.equal(driver().includes('wx.getFuzzyLocation'), cmd === 'enable')
+    }
+  } finally { fs.rmSync(temp, { recursive: true, force: true }) }
+})

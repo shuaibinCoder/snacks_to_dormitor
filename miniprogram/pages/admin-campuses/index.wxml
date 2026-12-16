@@ -1,0 +1,24 @@
+<view class="page">
+  <view wx:if="{{loading}}" class="empty">正在加载校区…</view>
+  <view wx:elif="{{!canManage}}" class="empty">仅平台管理员可维护校区</view>
+  <block wx:else>
+    <view class="card campus-form">
+      <view class="section-title">{{form._id ? '编辑校区' : '新增校区'}}</view>
+      <view class="campus-hint">填写后，商家申请时可以选择。首页只展示已有上线店铺的校区。</view>
+      <view class="campus-field"><text>学校名称</text><input placeholder="填写学校全称" maxlength="80" value="{{form.schoolName}}" data-field="schoolName" bindinput="onField" /></view>
+      <view class="campus-field"><text>校区名称</text><input placeholder="如：本部、东校区" maxlength="40" value="{{form.campusName}}" data-field="campusName" bindinput="onField" /></view>
+      <view class="campus-field"><text>纬度（选填）</text><input placeholder="如 30.123456" maxlength="17" value="{{form.latitude}}" data-field="latitude" bindinput="onField" /></view>
+      <view class="campus-field"><text>经度（选填）</text><input placeholder="如 120.123456" maxlength="17" value="{{form.longitude}}" data-field="longitude" bindinput="onField" /></view>
+      <view class="campus-hint">附近推荐只使用公开的校区中心点（GCJ-02）。没有坐标可先留空，不影响手动选择。</view>
+      <view class="campus-buttons">
+        <button wx:if="{{form._id}}" class="secondary-btn" disabled="{{saving}}" bindtap="resetForm">取消编辑</button>
+        <button class="primary-btn" disabled="{{saving}}" bindtap="saveCampus">{{saving ? '保存中…' : '保存校区'}}</button>
+      </view>
+    </view>
+    <view class="section-title campus-list-title">已录入校区</view>
+    <view wx:for="{{campuses}}" wx:key="_id" class="card campus-item" data-id="{{item._id}}" bindtap="editCampus">
+      <view>{{item.label}}<view class="campus-hint">{{item.latitude != null ? '已配置中心点' : '仅支持手动选择'}}</view></view><text class="campus-edit">编辑 ›</text>
+    </view>
+    <view wx:if="{{!campuses.length}}" class="empty">暂无校区，请先新增</view>
+  </block>
+</view>

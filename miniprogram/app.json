@@ -15,6 +15,7 @@
     "pages/admin-applications/index",
     "pages/admin-application/index",
     "pages/admin-stores/index",
+    "pages/admin-campuses/index",
     "pages/admin-team/index",
     "pages/admin-dictionaries/index",
     "pages/messages/index",

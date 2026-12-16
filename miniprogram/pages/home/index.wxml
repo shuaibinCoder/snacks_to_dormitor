@@ -4,7 +4,7 @@
   <view class="hero-content">
     <view class="eyebrow">DORM SNACKS · 随叫随到</view>
     <view class="hero-title">今晚想吃点什么？</view>
-    <view class="hero-subtitle">输入代理告诉你的店铺名，直接找到他的小店</view>
+    <view class="hero-subtitle">按校区逛店，也可以直接搜店名</view>
 
     <view class="search-box">
       <text class="search-icon">⌕</text>
@@ -16,6 +16,12 @@
 </view>
 
 <view class="page home-page">
+  <view wx:if="{{campusChoices.length > 1}}" class="campus-card card">
+    <picker class="campus-picker" range="{{campusChoices}}" range-key="label" value="{{campusIndex}}" bindchange="changeCampus">
+      <view class="campus-caption">逛逛校区</view><view class="campus-name">{{campusLabel}} <text>⌄</text></view>
+    </picker>
+    <button wx:if="{{showNearby}}" class="nearby-button" disabled="{{locating}}" bindtap="findNearby">{{locating ? '定位中…' : '找附近校区'}}</button>
+  </view>
   <view class="quick-tip card">
     <view class="tip-icon">💬</view>
     <view class="tip-content">
@@ -27,7 +33,7 @@
   <view class="section-head">
     <view>
       <view class="section-title">{{searched ? '搜索结果' : '大家常逛'}}</view>
-      <view class="section-sub">{{searched ? '找到 ' + stores.length + ' 家小店' : '营业时间以店铺展示为准'}}</view>
+      <view class="section-sub">{{searched ? '全站搜索 · 找到 ' + stores.length + ' 家小店' : '营业时间以店铺展示为准'}}</view>
     </view>
     <view class="merchant-entry" bindtap="goOpenStore">我要开店 →</view>
   </view>
@@ -35,6 +41,8 @@
   <view wx:if="{{loading}}" class="loading-list">
     <view class="skeleton card" wx:for="{{[1,2,3]}}" wx:key="*this"></view>
   </view>
+
+  <view wx:elif="{{loadError}}" class="empty" bindtap="onSearch">店铺加载失败，点击重试</view>
 
   <view wx:elif="{{stores.length}}" class="store-list">
     <view class="store-card card" wx:for="{{stores}}" wx:key="_id" data-id="{{item._id}}" bindtap="openStore">
@@ -44,6 +52,7 @@
           <view class="store-name">{{item.name}}</view>
           <view class="open-badge {{item.isOpen ? 'is-open' : 'is-closed'}}">{{item.isOpen ? '营业中' : '已打烊'}}</view>
         </view>
+        <view wx:if="{{item.campusLabel}}" class="store-campus">{{item.campusLabel}}</view>
         <view class="store-notice">{{item.notice}}</view>
         <view class="store-metrics">
           <text class="rating">★ {{item.rating}}</text>
@@ -63,7 +72,7 @@
 
   <view wx:else class="empty">
     <text class="empty-icon">🔍</text>
-    <view>没有找到这个店铺</view>
-    <view class="empty-sub">检查一下店名，或者让商家直接分享店铺卡片</view>
+    <view>{{searched ? '没有找到这个店铺' : '这里暂时没有店铺'}}</view>
+    <view class="empty-sub">{{searched ? '检查店名，或请商家分享店铺卡片' : '试试切换校区，或直接搜店名'}}</view>
   </view>
 </view>

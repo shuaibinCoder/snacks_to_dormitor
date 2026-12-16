@@ -1,12 +1,18 @@
 const api = require('../../utils/api')
+const { campusOptions } = require('../../utils/campus')
 const { money } = require('../../utils/format')
 
 Page({
-  data: { store: null, name: '', ownerName: '', phone: '', notice: '', businessHours: '19:00 - 00:00', minimumOrderYuan: '0', deliveryFeeYuan: '0', deliveryMinutes: '15', saving: false },
+  data: { store: null, campusLabel: '', name: '', ownerName: '', phone: '', notice: '', businessHours: '19:00 - 00:00', minimumOrderYuan: '0', deliveryFeeYuan: '0', deliveryMinutes: '15', saving: false },
   async onLoad() {
     const store = await api.request('getMyStore')
     if (!store || store.approvalStatus !== 'APPROVED') return wx.redirectTo({ url: '/pages/merchant-apply/index' })
     if (store) this.setData({ store, name: store.name, ownerName: store.ownerName, phone: store.phone, notice: store.notice, businessHours: store.businessHours, minimumOrderYuan: money(store.minimumOrder), deliveryFeeYuan: money(store.deliveryFee), deliveryMinutes: String(store.deliveryMinutes) })
+    if (store.campusId) {
+      const directory = await api.request('listCampuses', { scope: 'directory' }).catch(() => [])
+      const campus = campusOptions(directory).find(item => item._id === store.campusId)
+      if (campus) this.setData({ campusLabel: campus.label })
+    }
     wx.setNavigationBarTitle({ title: store ? '店铺设置' : '开设小店' })
   },
   onField(event) { this.setData({ [event.currentTarget.dataset.field]: event.detail.value }) },

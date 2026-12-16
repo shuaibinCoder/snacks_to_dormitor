@@ -40,3 +40,11 @@ page { background: #f8f7f4; }
 .empty-sub { font-size:24rpx; margin-top:14rpx; }
 .skeleton { height:170rpx; margin-bottom:22rpx; background:linear-gradient(90deg,#fff,#f5f2ee,#fff); background-size:200% 100%; animation: shine 1.2s infinite; }
 @keyframes shine { from { background-position:100% 0; } to { background-position:-100% 0; } }
+.campus-card { display:flex; align-items:center; gap:18rpx; padding:24rpx 28rpx; margin-bottom:22rpx; }
+.campus-picker { flex:1; min-width:0; }
+.campus-caption { font-size:22rpx; color:#80776d; margin-bottom:6rpx; }
+.campus-name { font-size:28rpx; font-weight:700; color:#292119; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.campus-name text { color:#af6534; }
+.nearby-button { flex-shrink:0; margin:0; padding:0 22rpx; line-height:64rpx; border-radius:32rpx; background:#fff4e9; color:#9c4218; font-size:24rpx; font-weight:700; }
+.nearby-button::after { border:0; }
+.store-campus { color:#8a4a2a; font-size:22rpx; margin-top:9rpx; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }

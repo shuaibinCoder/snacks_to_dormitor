@@ -1,12 +1,13 @@
 const api = require('../../utils/api')
 const { decorateApplication } = require('../../utils/roles')
 const { money } = require('../../utils/format')
+const { CHOOSE_CAMPUS, campusOptions, pickerCampus } = require('../../utils/campus')
 
 const EDITABLE_STATUSES = ['DRAFT', 'NEED_MORE_INFO', 'REJECTED', 'CONTACT_FAILED']
 
 Page({
   data: {
-    loading: true,
+    loading: true, campusChoices: [CHOOSE_CAMPUS], campusId: '', campusIndex: 0, campusLabel: '', campusLoadError: false,
     submitting: false,
     identity: null,
     application: null,
@@ -21,10 +22,16 @@ Page({
 
   async loadData() {
     try {
-      const identity = await api.request('getMyIdentity')
+      const [identity, directory] = await Promise.all([
+        api.request('getMyIdentity'), api.request('listCampuses', { scope: 'directory' }).catch(() => null)
+      ])
+      const campusChoices = [CHOOSE_CAMPUS, ...campusOptions(directory || [])]
       const application = decorateApplication(identity.merchantApplication)
       const editable = !application || EDITABLE_STATUSES.includes(application.status)
-      const patch = { identity, application, editable, loading: false }
+      const campusId = (application && application.campusId) || this.data.campusId
+      const campus = campusChoices.find(item => item._id === campusId)
+      const patch = { identity, application, editable, loading: false, campusChoices, campusId,
+        campusLabel: campus && campus._id ? campus.label : '', campusIndex: Math.max(campusChoices.indexOf(campus), 0), campusLoadError: directory === null }
       if (application) {
         Object.assign(patch, {
           storeName: application.storeName || '', ownerName: application.ownerName || '', phone: application.phone || '',
@@ -43,8 +50,16 @@ Page({
 
   onField(event) { this.setData({ [event.currentTarget.dataset.field]: event.detail.value }) },
 
+  changeCampus(event) {
+    const campus = pickerCampus(this.data.campusChoices, event)
+    if (campus) this.setData({ campusId: campus._id, campusLabel: campus._id ? campus.label : '', campusIndex: this.data.campusChoices.indexOf(campus) })
+  },
+
   async submit() {
-    if (this.data.submitting) return
+    if (this.data.submitting || !this.data.editable) return
+    if (!this.data.campusId || !this.data.campusChoices.some(item => item._id === this.data.campusId)) {
+      return wx.showToast({ title: this.data.campusChoices.length > 1 ? '请选择服务校区' : '校区不可用，请联系平台', icon: 'none' })
+    }
     if (this.data.storeName.trim().length < 2) return wx.showToast({ title: '店铺名至少2个字', icon: 'none' })
     if (!this.data.ownerName.trim()) return wx.showToast({ title: '请填写经营者姓名', icon: 'none' })
     if (!/^1\d{10}$/.test(this.data.phone)) return wx.showToast({ title: '请输入正确手机号', icon: 'none' })
@@ -53,7 +68,7 @@ Page({
       const application = await api.request('submitMerchantApplication', {
         application: {
           storeName: this.data.storeName.trim(), ownerName: this.data.ownerName.trim(), phone: this.data.phone,
-          wechatContact: this.data.wechatContact.trim(), businessHours: this.data.businessHours.trim(),
+          campusId: this.data.campusId, wechatContact: this.data.wechatContact.trim(), businessHours: this.data.businessHours.trim(),
           businessCategories: this.data.categoriesText.split(/[、,，\s]+/).filter(Boolean),
           serviceDescription: this.data.serviceDescription.trim(), notice: this.data.notice.trim(),
           minimumOrder: Math.round(Number(this.data.minimumOrderYuan || 0) * 100),

@@ -1,0 +1,10 @@
+.campus-form { padding:28rpx; }
+.campus-hint { color:#777; font-size:24rpx; line-height:1.5; margin:12rpx 0; }
+.campus-field { display:flex; align-items:center; min-height:84rpx; gap:18rpx; border-bottom:1rpx solid #eee; font-size:27rpx; }
+.campus-field text { flex:none; width:170rpx; }
+.campus-field input { flex:1; min-width:0; }
+.campus-buttons { margin-top:20rpx; display:flex; gap:16rpx; }
+.campus-buttons button { flex:1; }
+.campus-list-title { margin:32rpx 0 16rpx; }
+.campus-item { padding:21rpx 26rpx; display:flex; justify-content:space-between; align-items:center; gap:20rpx; margin-bottom:16rpx; }
+.campus-edit { color:#b05021; font-size:25rpx; flex:none; }
