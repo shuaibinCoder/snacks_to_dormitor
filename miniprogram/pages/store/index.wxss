@@ -43,3 +43,5 @@ page { min-height:100%; background:#fff; }
 .products-empty-icon { display:block; font-size:72rpx; margin-bottom:20rpx; }
 .products-empty>view { font-size:27rpx; font-weight:750; }
 .products-empty>text:last-child { display:block; margin-top:12rpx; color:#aaa39c; font-size:21rpx; line-height:1.55; }
+
+.reorder-card{margin:20rpx 0;padding:20rpx;border-radius:18rpx;background:#fff3e4;color:#744a29;font-size:23rpx;line-height:1.5;}.reorder-issue{margin-top:8rpx;color:#925825;}

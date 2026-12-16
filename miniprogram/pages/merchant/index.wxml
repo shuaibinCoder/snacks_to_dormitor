@@ -1,12 +1,22 @@
 <view wx:if="{{store}}" class="merchant-page">
   <view class="dashboard-hero">
-    <view class="dash-head"><view class="dash-store"><view class="dash-logo">{{store.logoEmoji}}</view><view><view class="dash-name">{{store.name}}</view><view class="dash-state">{{store.isOpen ? '● 正在营业' : '○ 已打烊'}}</view></view></view><view class="dash-actions"><view class="notice-bell" bindtap="goMessages">🔔<text wx:if="{{unreadCount}}">{{unreadCount > 99 ? '99+' : unreadCount}}</text></view><view class="switch-btn {{store.isOpen ? 'open-btn' : ''}}" bindtap="toggleOpen">{{store.isOpen ? '打烊' : '开始营业'}}</view></view></view>
+    <view class="dash-head"><view class="dash-store"><view class="dash-logo">{{store.logoEmoji}}</view><view><view class="dash-name">{{store.name}}</view><view class="dash-state">{{store.platformStatus && store.platformStatus !== 'ACTIVE' ? '○ 平台已暂停' : (store.isOpen ? '● 正在营业' : '○ 已打烊')}}</view></view></view><view class="dash-actions"><view class="notice-bell" bindtap="goMessages">🔔<text wx:if="{{unreadCount}}">{{unreadCount > 99 ? '99+' : unreadCount}}</text></view><view wx:if="{{!store.platformStatus || store.platformStatus === 'ACTIVE'}}" class="switch-btn {{store.isOpen ? 'open-btn' : ''}}" bindtap="toggleOpen">{{store.isOpen ? '打烊' : '开始营业'}}</view></view></view>
+    <view wx:if="{{noticeText}}" class="shift-new" bindtap="openNewOrder">{{noticeText}} · 去查看 ›</view>
+    <view wx:if="{{stats.pending}}" class="shift-pending" data-url="/pages/merchant-products/index?tab=orders" bindtap="go">
+      <view>待接单 {{stats.pending}} 笔</view><text>{{oldestWait || '点击查看待处理订单'}} ›</text>
+    </view>
     <view class="today-label">今日成交额 <text>仅统计已完成订单</text></view><view class="today-amount"><text>¥</text>{{todayAmountText}}</view>
     <view class="stats-row"><view><text>{{stats.todayOrders}}</text><label>今日订单</label></view><view><text>{{stats.pending}}</text><label>待接单</label></view><view><text>{{stats.delivering}}</text><label>履约中</label></view><view><text>{{stats.lowStock}}</text><label>低库存</label></view></view>
   </view>
 
   <view class="dashboard-body">
-    <view wx:if="{{stats.pending}}" class="pending-alert" data-url="/pages/merchant-products/index?tab=orders" bindtap="go"><text class="bell">🔔</text><view><view class="alert-title">有 {{stats.pending}} 个新订单待处理</view><view class="alert-desc">请尽快接单，别让同学久等</view></view><text class="alert-arrow">›</text></view>
+    <view class="shift-options card">
+      <view class="shift-title">前台接单提醒</view>
+      <view class="shift-copy">营业并停留在工作台时约每 12 秒刷新；离开页面后请留意站内消息。</view>
+      <view class="shift-row"><text>新订单提示音</text><switch checked="{{soundEnabled}}" data-kind="sound" color="#f36a2d" bindchange="saveAlertPreference" /></view>
+      <view class="shift-row"><text>新订单震动</text><switch checked="{{vibrationEnabled}}" data-kind="vibration" color="#f36a2d" bindchange="saveAlertPreference" /></view>
+      <view wx:if="{{refreshError}}" class="shift-copy shift-error">刷新失败：{{refreshError}}</view>
+    </view>
     <view class="section-title dash-title">经营工具</view>
     <view class="tool-grid">
       <view class="tool-card card" data-url="/pages/merchant-products/index?tab=orders" bindtap="go"><view class="tool-icon order-icon">🧾</view><view class="tool-name">订单管理</view><view class="tool-desc">接单与配送</view><text wx:if="{{stats.pending}}" class="badge">{{stats.pending}}</text></view>
@@ -17,3 +27,5 @@
     <view class="preview card" bindtap="previewStore"><view><view class="preview-title">查看顾客端店铺</view><view class="preview-desc">检查商品展示和营业状态</view></view><text>去预览 ›</text></view>
   </view>
 </view>
+
+<view wx:if="{{!store && refreshError}}" class="empty">{{refreshError}}，请下拉刷新</view>

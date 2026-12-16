@@ -6,3 +6,7 @@
 .detail-photo { display:block; background:#f2f2f2; }
 
 .notice-tip{margin-top:18rpx;padding:22rpx 26rpx;border-radius:22rpx;background:#edf5ff;display:flex;align-items:center;justify-content:space-between;color:#3f668f;}.notice-tip>view{display:flex;flex-direction:column;}.notice-tip>view text{font-weight:850;}.notice-tip label{font-size:20rpx;color:#7d91a6;margin-top:7rpx;}.notice-tip>text{font-size:22rpx;font-weight:750;}
+
+.order-countdown{margin-top:14rpx;font-size:24rpx;font-weight:750;color:#954522;}
+
+.buy-again-card{margin-top:22rpx;padding:20rpx;}

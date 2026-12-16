@@ -15,8 +15,8 @@
     <view class="form-row"><text class="form-label">起送金额</text><input class="form-input" type="digit" placeholder="0" value="{{minimumOrderYuan}}" data-field="minimumOrderYuan" bindinput="onField" /><text class="unit">元</text></view>
     <view class="form-row"><text class="form-label">配送费</text><input class="form-input" type="digit" placeholder="0" value="{{deliveryFeeYuan}}" data-field="deliveryFeeYuan" bindinput="onField" /><text class="unit">元</text></view>
   </view>
-  <view class="section-label">店铺公告</view>
-  <view class="form-card"><textarea class="form-textarea" maxlength="80" placeholder="告诉同学主营商品、配送说明等" value="{{notice}}" data-field="notice" bindinput="onField" /><view class="counter">{{notice.length}}/80</view></view>
+  <view class="section-label">配送范围与公告</view>
+  <view class="form-card"><textarea class="form-textarea" maxlength="80" placeholder="如：只送 3 号楼，23:30 后请到一楼取货" value="{{notice}}" data-field="notice" bindinput="onField" /><view class="counter">{{notice.length}}/80</view></view>
   <view class="agreement">提交代表你承诺商品来源正规、未过期，并遵守平台禁售规则及所在学校管理规定。</view>
 </view>
 <view class="fixed-bottom"><view class="primary-btn" bindtap="save">{{saving ? '保存中…' : (store ? '保存设置' : '创建店铺')}}</view></view>

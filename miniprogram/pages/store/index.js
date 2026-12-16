@@ -1,16 +1,18 @@
 const api = require('../../utils/api')
 const backend = require('../../utils/backend')
+const { rebuildFromOrder } = require('../../utils/reorder')
 const { decorateStore, decorateProduct, money } = require('../../utils/format')
 
 Page({
   data: {
     storeId: '', store: null, products: [], categories: [], activeCategory: '全部', displayProducts: [],
-    cartMap: {}, cartItems: [], cartCount: 0, cartTotal: '0.00', loading: true, loadError: ''
+    cartMap: {}, cartItems: [], cartCount: 0, cartTotal: '0.00', loading: true, loadError: '', reorderMessage: '', reorderIssues: []
   },
 
   onLoad(options) {
     this.setData({ storeId: options.id || '' })
-    this.loadStore()
+    this._reorderId = options.reorderId || ''
+    return this.loadStore()
   },
 
   onShow() {
@@ -30,7 +32,33 @@ Page({
       const categories = ['全部', ...Array.from(new Set(products.map(item => item.category)))]
       wx.setNavigationBarTitle({ title: result.store.name })
       this._hasLoaded = true
-      this.setData({ store: decorateStore(result.store), products, categories, loading: false }, () => this.filterProducts())
+      const activeCategory = categories.includes(this.data.activeCategory) ? this.data.activeCategory : '全部'
+      let cartMap = {}
+      for (const item of products) {
+        const quantity = Math.max(0, Math.min(Number(item.stock) || 0, this.data.cartMap[item._id] || 0))
+        if (quantity) cartMap[item._id] = quantity
+      }
+      let reorderMessage = this.data.reorderMessage
+      let reorderIssues = this.data.reorderIssues
+      const reorderId = this._reorderId
+      this._reorderId = ''
+      if (reorderId) {
+        try {
+          const order = await api.request('getOrder', { orderId: reorderId })
+          if (!order || order.storeId !== result.store._id) throw new Error('订单不属于当前店铺')
+          const rebuilt = rebuildFromOrder(order, products)
+          cartMap = rebuilt.cartMap
+          reorderIssues = rebuilt.issues
+          reorderMessage = Object.keys(cartMap).length ? '已按当前价格和库存加入购物车，请确认后再下单。' : '原订单商品暂不可买，你可以重新选购。'
+        } catch (error) {
+          reorderMessage = '没能载入原订单，你可以在这里重新选购。'
+          reorderIssues = []
+        }
+      }
+      this.setData({ store: decorateStore(result.store), products, categories, activeCategory, cartMap, reorderMessage, reorderIssues, loading: false }, () => {
+        this.rebuildCart()
+        this.filterProducts()
+      })
     } catch (error) {
       this.setData({ loading: false, loadError: error.message || '店铺加载失败' })
       wx.showToast({ title: error.message || '店铺加载失败', icon: 'none' })
@@ -68,7 +96,7 @@ Page({
   },
 
   goCheckout() {
-    if (!this.data.store.isOpen) return wx.showToast({ title: '店铺已打烊', icon: 'none' })
+    if (!this.data.store || !this.data.store.isOpen) return wx.showToast({ title: '店铺已打烊', icon: 'none' })
     if (!this.data.cartCount) return
     const total = this.data.cartItems.reduce((sum, item) => sum + item.price * item.quantity, 0)
     if (total < this.data.store.minimumOrder) return wx.showToast({ title: `还差${money(this.data.store.minimumOrder - total)}元起送`, icon: 'none' })

@@ -8,7 +8,7 @@
       <view class="order-goods">
         <view class="goods-icons"><view class="goods-icon" wx:for="{{item.items}}" wx:key="productId" wx:for-item="good" wx:if="{{index < 4}}"><image wx:if="{{good.image}}" class="goods-photo" src="{{good.image}}" mode="aspectFill"></image><text wx:else>{{good.emoji}}</text></view></view>
         <view class="goods-summary"><view class="goods-names">{{item.items[0].name}}{{item.items.length > 1 ? ' 等' + item.items.length + '件' : ''}}</view><view class="order-time">{{item.createdAtText}}</view></view>
-        <view class="order-total"><text>¥{{item.totalText}}</text><text class="total-hint">线下付款</text></view>
+        <view class="order-total"><text>¥{{item.totalText}}</text><text class="total-hint">{{item.paymentNotNeeded ? '无需付款' : '线下付款'}}</text></view>
       </view>
       <view class="order-foot"><text>送至：{{item.location || '到店自取'}}</text><text class="detail-link">查看详情</text></view>
     </view>

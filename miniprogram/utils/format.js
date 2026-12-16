@@ -27,6 +27,7 @@ function decorateOrder(order) {
   return Object.assign({}, order, {
     statusText: status.text,
     statusClass: status.className,
+    paymentNotNeeded: ['TIMEOUT_CLOSED', 'CANCELED', 'REJECTED'].includes(order.status),
     totalText: money(order.totalAmount),
     goodsAmountText: money(order.goodsAmount),
     deliveryFeeText: money(order.deliveryFee),

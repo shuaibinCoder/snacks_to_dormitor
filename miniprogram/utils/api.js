@@ -133,6 +133,9 @@ async function requestSnapshot(action, data, config, assertCurrent) {
   assertCurrent()
   let response
   const payload = { ...data, action }
+  // 兼容已部署 Java 的搜索和营业开关入参；原云函数继续使用原协议。
+  if (provider === 'cloudrun' && action === 'listStores' && typeof payload.query === 'string') payload.keyword = payload.query
+  if (provider === 'cloudrun' && action === 'setStoreOpen' && !payload.store) payload.store = { id: payload.storeId, open: payload.isOpen }
   if (provider === 'cloudrun') {
     const run = config.cloudRun || {}
     if (!run.env || !run.service || !run.path || !run.path.startsWith('/')) throw new Error('请配置云托管环境 ID、服务名和接口路径')
@@ -157,13 +160,24 @@ async function requestSnapshot(action, data, config, assertCurrent) {
     }
   }
   let result = provider === 'cloudrun' ? response && response.data : response && response.result
+  const statusCode = provider === 'cloudrun' && response ? Number(response.statusCode) : 0
+  const httpOk = statusCode >= 200 && statusCode < 300
+  let malformed = false
   if (typeof result === 'string') {
-    try { result = JSON.parse(result) } catch (error) { throw new Error('后端返回格式不正确') }
+    try { result = JSON.parse(result) } catch (error) { result = null; malformed = true }
   }
-  if (provider === 'cloudrun' && !(response.statusCode >= 200 && response.statusCode < 300)) {
-    const error = new Error(result && result.message || `云托管请求失败：HTTP ${response.statusCode}`)
+  if (provider === 'cloudrun' && !httpOk) {
+    const run = config.cloudRun
+    const message = result && result.success === false && typeof result.message === 'string' ? result.message : '云托管请求失败'
+    // 网关的 HTML 错误页不是业务响应，保留 HTTP 状态，不记录响应正文或订单数据。
+    console.error('云托管 HTTP 错误', { env: run.env, service: run.service, path: run.path, action, statusCode })
+    const error = new Error(statusCode ? `${message}：HTTP ${statusCode}` : message)
     error.code = result && result.code
+    error.statusCode = statusCode || undefined
     throw error
+  }
+  if (malformed || (provider === 'cloudrun' && (!result || typeof result.success !== 'boolean'))) {
+    throw new Error(`后端返回格式不正确${statusCode ? `（HTTP ${statusCode}）` : ''}`)
   }
   if (result && result.success === true) return result.data
   const error = new Error(result && result.message || `云服务请求失败：${action}`)

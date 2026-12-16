@@ -50,7 +50,7 @@ test('云托管错误、缺失配置和不支持均不回退、不自动重试',
   await assert.rejects(api.request('createOrder'), /未自动重试/)
   assert.deepEqual(calls, ['failed'])
   wx.cloud.callContainer = async () => ({ statusCode: 401, data: { success: false, message: '无身份', code: 'UNAUTHENTICATED' } })
-  await assert.rejects(api.request('getMyIdentity'), { message: '无身份', code: 'UNAUTHENTICATED' })
+  await assert.rejects(api.request('getMyIdentity'), { message: '无身份：HTTP 401', code: 'UNAUTHENTICATED', statusCode: 401 })
   app.globalData.cloudRun.env = ''
   await assert.rejects(api.request('listStores'), /配置/)
   app.globalData.cloudRun.env = 'new-env'; delete wx.cloud.callContainer
@@ -356,7 +356,7 @@ test('目标连接失败或返回 HTML 保留原后端，不自动回退或重�
     }
     await c.switchTo('cloudrun')
     assert.equal(c.backend.provider(), 'cloudfunction')
-    assert.match(c.modals.at(-1).content, response ? /格式不正确/ : /timeout.*501/)
+    assert.match(c.modals.at(-1).content, response ? /HTTP 502/ : /timeout.*501/)
     assert.equal(c.app.globalData.backendSwitchState, '')
   }
 })
@@ -482,4 +482,35 @@ test('未读数失败不隐藏当前业务管理员身份', async () => {
   assert.equal(profile.data.identity.platformRole, 'SUPER_ADMIN')
   assert.equal(profile.data.unreadCount, 0)
   assert.equal(profile.data.backendLabel, '云托管 · Java')
+})
+
+
+test('启动时网关 HTML 503 仍展示 HTTP 状态，不转换成 JSON 格式错误或重试', async () => {
+  const c = client()
+  c.hook = kind => kind === 'container' ? { statusCode: 503, data: '<html>nginx upstream error</html>' } : undefined
+  await assert.rejects(c.start(), { statusCode: 503, message: '云托管请求失败：HTTP 503' })
+  await tick()
+  assert.match(c.modals.at(-1).content, /HTTP 503/)
+  assert.doesNotMatch(c.modals.at(-1).content, /格式不正确|nginx upstream error/)
+  assert.equal(c.calls.length, 1)
+})
+
+test('云托管 HTTP 200 但正文不是业务 JSON，单独报格式问题', async () => {
+  app.globalData.backendProvider = 'cloudrun'
+  for (const data of ['<html>首页</html>', '{"status":"UP"}']) {
+    wx.cloud.callContainer = async () => ({ statusCode: 200, data })
+    await assert.rejects(api.request('listStores'), /格式不正确.*HTTP 200/)
+  }
+})
+
+
+test('Java 搜店和营业开关补兼容字段，原云函数请求不变', async () => {
+  app.globalData.backendProvider = 'cloudrun'
+  await api.request('listStores', { query: '文武' })
+  assert.equal(calls.at(-1)[1].data.keyword, '文武')
+  await api.request('setStoreOpen', { storeId: 's', isOpen: false })
+  assert.deepEqual(calls.at(-1)[1].data.store, { id: 's', open: false })
+  app.globalData.backendProvider = 'cloudfunction'
+  await api.request('listStores', { query: '文武' })
+  assert.deepEqual(calls.at(-1)[1].data, { query: '文武', action: 'listStores' })
 })
