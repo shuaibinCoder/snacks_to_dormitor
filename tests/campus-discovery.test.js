@@ -19,12 +19,12 @@ const tapCampus = id => ({ currentTarget: { dataset: { id } } })
 const setNearby = value => ({ detail: { value } })
 
 const plain = value => JSON.parse(JSON.stringify(value))
-function locationDriver(wx) {
+function locationDriver(wx, driver = 'campus-location') {
   const module = { exports: {} }
-  vm.runInNewContext(fs.readFileSync(require.resolve('../tools/campus-location.enabled'), 'utf8'), { wx, module })
+  vm.runInNewContext(fs.readFileSync(require.resolve(`../tools/${driver}.enabled`), 'utf8'), { wx, module })
   return module.exports
 }
-function mount(name, { rows = [a, b], custom, storage = new Map(), enableLocation = false, nearbyEnabled = false, apiSupported = true, locFail = false } = {}) {
+function mount(name, { rows = [a, b], custom, storage = new Map(), enableLocation = false, nearbyEnabled = false, apiSupported = true, locFail = false, chooseLocation, includeMapPicker = false } = {}) {
   const calls = [], toasts = [], navigations = []
   let page, actionSheet, modal, locationCalls = 0
   const wx = {
@@ -41,6 +41,7 @@ function mount(name, { rows = [a, b], custom, storage = new Map(), enableLocatio
     }
   }
   if (!apiSupported) delete wx.getFuzzyLocation
+  if (chooseLocation) wx.chooseLocation = chooseLocation
   async function request(action, data = {}) {
     calls.push([action, plain(data)])
     if (custom) {
@@ -58,10 +59,15 @@ function mount(name, { rows = [a, b], custom, storage = new Map(), enableLocatio
   const scoped = id => ({
     '../../utils/api': { request }, '../../utils/backend': { cacheKey: name => `${name}:test` },
     '../../utils/notifications': { refreshUnreadBadge() {} },
-    '../../utils/campus-location': enableLocation ? locationDriver(wx) : { included: false, available: () => false }
+    '../../utils/campus-location': enableLocation ? locationDriver(wx) : { included: false, available: () => false },
+    '../../utils/campus-map-picker': includeMapPicker ? locationDriver(wx, 'campus-map-picker') : { included: false, available: () => false }
   }[id] || real(id))
   vm.runInNewContext(fs.readFileSync(file, 'utf8'), { wx, require: scoped, Page: value => { page = value } }, { filename: file })
-  page.setData = patch => Object.assign(page.data, patch)
+  page.setData = patch => Object.entries(patch).forEach(([field, value]) => {
+    const [key, subkey] = field.split('.')
+    if (subkey) page.data[key][subkey] = value
+    else page.data[key] = value
+  })
   return { page, calls, storage, toasts, navigations, sheet: () => actionSheet, modal: () => modal, locationCalls: () => locationCalls }
 }
 
@@ -113,8 +119,11 @@ test('位置推荐只选有坐标且在范围内的校区，先确认再保存�
   const nearby = mount('home', { enableLocation: true, nearbyEnabled: true, rows: [a, c, remote, b] })
   await nearby.page.refreshHome()
   assert.equal(nearby.page.data.showNearby, true)
+  nearby.page.toggleCampusMenu()
+  assert.equal(nearby.page.data.campusMenuOpen, true)
   assert.equal(nearby.locationCalls(), 0)
   await nearby.page.findNearby()
+  assert.equal(nearby.page.data.campusMenuOpen, false)
   assert.equal(nearby.locationCalls(), 1)
   assert.deepEqual(plain(nearby.sheet().itemList), ['测试大学 · 本部', '测试大学 · 东校区'])
   assert.deepEqual(nearby.calls, [['getCampusDiscovery', {}], ['listStores', {}]])
@@ -215,6 +224,65 @@ test('管理员可预先保存运营开关，失败回滚；普通用户无管�
   assert.deepEqual(denied.calls, [['getMyIdentity', {}]])
 })
 
+test('管理员地图选点只填坐标不自动保存，点击保存才提交', async () => {
+  let selection
+  let count = 0
+  const admin = mount('admin-campuses', {
+    includeMapPicker: true,
+    chooseLocation: options => { count++; selection = options },
+    custom: (action, data) => {
+      if (action === 'getMyIdentity') return { platformRole: 'SUPER_ADMIN' }
+      if (action === 'saveCampus') return data.campus
+    }
+  })
+  await admin.page.loadData()
+  admin.page.setData({ form: { _id: 'east', schoolName: '测试大学', campusName: '东校区', latitude: '30.01', longitude: '120' } })
+  assert.equal(count, 0)
+  const picking = admin.page.chooseMapPoint()
+  assert.equal(selection.latitude, 30.01)
+  assert.equal(selection.longitude, 120)
+  await admin.page.chooseMapPoint()
+  await admin.page.saveCampus()
+  assert.equal(count, 1)
+  assert.equal(admin.calls.some(([action]) => action === 'saveCampus'), false)
+  selection.success({ latitude: 30.12345678, longitude: 120.98765432, name: '图书馆', address: '测试大学东校区' })
+  await picking
+  assert.equal(admin.page.data.pickingMap, false)
+  assert.deepEqual(plain(admin.page.data.form), { _id: 'east', schoolName: '测试大学', campusName: '东校区', latitude: '30.123457', longitude: '120.987654' })
+  assert.equal(admin.page.data.selectedMapPlace, '图书馆 · 测试大学东校区')
+  assert.equal(admin.calls.some(([action]) => action === 'saveCampus'), false)
+  await admin.page.saveCampus()
+  assert.deepEqual(admin.calls.find(([action]) => action === 'saveCampus')[1], {
+    campus: { _id: 'east', schoolName: '测试大学', campusName: '东校区', latitude: '30.123457', longitude: '120.987654' }
+  })
+  assert.equal(admin.page.data.selectedMapPlace, '')
+})
+
+test('地图选点未启用或被拒绝时可手填，取消和无效结果不覆盖已有坐标', async () => {
+  for (const [options, expectedToast] of [
+    [{}, /尚未启用/],
+    [{ includeMapPicker: true }, /不支持/],
+    [{ includeMapPicker: true, chooseLocation: ({ fail }) => fail({ errMsg: 'chooseLocation:fail cancel' }) }, null],
+    [{ includeMapPicker: true, chooseLocation: ({ fail }) => fail({ errMsg: 'chooseLocation:fail auth deny' }) }, /手动填写/],
+    [{ includeMapPicker: true, chooseLocation: ({ success }) => success({ latitude: 120, longitude: 30 }) }, /未获取有效坐标/]
+  ]) {
+    const admin = mount('admin-campuses', { ...options, custom: action => {
+      if (action === 'getMyIdentity') return { platformRole: 'PLATFORM_ADMIN' }
+    } })
+    await admin.page.loadData()
+    admin.page.setData({ 'form.latitude': '30', 'form.longitude': '120' })
+    await admin.page.chooseMapPoint()
+    assert.equal(admin.page.data.form.latitude, '30')
+    assert.equal(admin.page.data.form.longitude, '120')
+    assert.equal(admin.page.data.pickingMap, false)
+    if (expectedToast) assert.match(admin.toasts.at(-1), expectedToast)
+    else assert.equal(admin.toasts.length, 0)
+  }
+  const student = mount('admin-campuses', { includeMapPicker: true, chooseLocation: () => assert.fail('非管理员不能打开地图') })
+  await student.page.loadData()
+  await student.page.chooseMapPoint()
+})
+
 test('入驻必选校区，旧申请需管理员补选后才发送审核请求', async () => {
   const ap = mount('merchant-apply', { rows: [b], custom: (action, data) => {
     if (action === 'submitMerchantApplication') return { ...data.application, status: 'SUBMITTED' }
@@ -257,6 +325,35 @@ test('关闭定位的构建不声明也不打包定位 API，打开脚本可配�
       execFileSync(process.execPath, [path.join(temp, 'tools/set-campus-location.js'), cmd])
       assert.equal((app().requiredPrivateInfos || []).filter(name => name === 'getFuzzyLocation').length, cmd === 'enable' ? 1 : 0)
       assert.equal(driver().includes('wx.getFuzzyLocation'), cmd === 'enable')
+    }
+  } finally { fs.rmSync(temp, { recursive: true, force: true }) }
+})
+
+
+test('地图选点和首页模糊定位独立打包，共用的权限描述不会被误删', () => {
+  const temp = fs.mkdtempSync(path.join(os.tmpdir(), 'campus-map-picker-test-'))
+  try {
+    for (const dir of ['tools', 'miniprogram', 'miniprogram/utils']) fs.mkdirSync(path.join(temp, dir))
+    for (const file of ['miniprogram/app.json', 'miniprogram/utils/campus-location.js', 'tools/campus-location.enabled.js',
+      'tools/campus-map-picker.enabled.js', 'tools/set-campus-location.js']) {
+      fs.copyFileSync(path.resolve(__dirname, '..', file), path.join(temp, file))
+    }
+    const app = () => JSON.parse(fs.readFileSync(path.join(temp, 'miniprogram/app.json'), 'utf8'))
+    const code = file => fs.readFileSync(path.join(temp, 'miniprogram/utils', file), 'utf8')
+    for (const [cmd, hasFuzzy, hasMap] of [
+      ['enable', true, false], ['enable-map', true, true], ['enable-map', true, true],
+      ['disable', false, true], ['disable-map', false, false], ['enable', true, false],
+      ['enable-map', true, true], ['disable-map', true, false]
+    ]) {
+      execFileSync(process.execPath, [path.join(temp, 'tools/set-campus-location.js'), cmd])
+      assert.equal((app().requiredPrivateInfos || []).filter(name => name === 'getFuzzyLocation').length, Number(hasFuzzy))
+      assert.equal((app().requiredPrivateInfos || []).filter(name => name === 'chooseLocation').length, Number(hasMap))
+      assert.equal(!!app().permission?.['scope.userLocation']?.desc, hasFuzzy || hasMap)
+      if (hasMap) assert.match(app().permission['scope.userLocation'].desc, /管理员/)
+      assert.equal(code('campus-location.js').includes('wx.getFuzzyLocation'), hasFuzzy)
+      if (fs.existsSync(path.join(temp, 'miniprogram/utils/campus-map-picker.js'))) {
+        assert.equal(code('campus-map-picker.js').includes('wx.chooseLocation'), hasMap)
+      }
     }
   } finally { fs.rmSync(temp, { recursive: true, force: true }) }
 })

@@ -13,3 +13,13 @@
 .nearby-settings-label { margin-top:8rpx; color:#746359; font-size:24rpx; }
 .nearby-status { margin-top:18rpx; padding:15rpx 18rpx; border-radius:16rpx; color:#864c28; background:#fff4e9; font-size:24rpx; line-height:1.52; }
 .nearby-status-warning { color:#a43720; background:#fff0ec; }
+.campus-coordinate-help { padding:16rpx 18rpx; margin-top:16rpx; border-radius:16rpx; background:#f8f6f3; color:#62594f; font-size:23rpx; line-height:1.6; }
+.campus-coordinate-title { margin-bottom:4rpx; color:#3e3127; font-size:25rpx; font-weight:700; }
+.campus-coordinate-example { margin:6rpx 0; }
+.campus-map-field { display:flex; align-items:center; gap:16rpx; padding:18rpx 0; }
+.campus-map-copy { flex:1; min-width:0; }
+.campus-map-title { font-weight:700; font-size:27rpx; color:#3e3127; }
+.campus-map-description, .campus-map-selection { margin-top:5rpx; font-size:23rpx; line-height:1.5; overflow-wrap:anywhere; }
+.campus-map-description { color:#62594f; }
+.campus-map-selection { color:#894321; }
+.campus-map-button { flex:none; padding:14rpx 20rpx; border-radius:16rpx; border:1rpx solid #edceb1; background:#fff6ec; color:#8c411b; font-size:25rpx; line-height:1.4; }

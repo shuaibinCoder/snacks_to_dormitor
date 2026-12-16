@@ -11,6 +11,14 @@
         </view>
         <view wx:if="{{campusMenuOpen}}" class="campus-menu">
           <view class="campus-menu-head"><text class="campus-menu-title">切换校区</text><text class="campus-menu-note">店名搜索不限校区</text></view>
+          <view wx:if="{{showNearby}}" aria-role="button" class="nearby-button {{locating ? 'nearby-busy' : ''}}" aria-disabled="{{locating}}" hover-class="nearby-pressed" bindtap="findNearby">
+            <text class="nearby-icon" aria-hidden="true">⌖</text>
+            <view class="nearby-copy">
+              <text class="nearby-title">{{locating ? '定位中…' : '找附近校区'}}</text>
+              <text class="nearby-subtitle">按当前位置推荐</text>
+            </view>
+            <text class="nearby-arrow" aria-hidden="true">›</text>
+          </view>
           <scroll-view scroll-y class="campus-menu-scroll">
             <view aria-role="button" hover-class="campus-option-pressed" wx:for="{{campusChoices}}" wx:key="_id" data-id="{{item._id}}" bindtap="changeCampus" class="campus-option {{item._id === campusId ? 'campus-option-active' : ''}}">
               <view class="campus-option-info">
@@ -22,9 +30,6 @@
           </scroll-view>
           <view wx:if="{{campusChoices.length === 1}}" class="campus-menu-empty">暂无已开通校区，仍可直接搜店名。</view>
         </view>
-      </view>
-      <view wx:if="{{showNearby}}" aria-role="button" class="nearby-button {{locating ? 'nearby-busy' : ''}}" aria-disabled="{{locating}}" hover-class="campus-control-pressed" bindtap="findNearby">
-        <text class="nearby-icon">⌖</text><text>{{locating ? '定位中…' : '找附近校区'}}</text>
       </view>
     </view>
     <view class="eyebrow">DORM SNACKS · 随叫随到</view>
