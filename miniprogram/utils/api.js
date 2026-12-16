@@ -133,9 +133,17 @@ async function requestSnapshot(action, data, config, assertCurrent) {
   assertCurrent()
   let response
   const payload = { ...data, action }
-  // 兼容已部署 Java 的搜索和营业开关入参；原云函数继续使用原协议。
+  // 页面入参适配 Java 协议；商品上下架必须携带列表里的版本号。
   if (provider === 'cloudrun' && action === 'listStores' && typeof payload.query === 'string') payload.keyword = payload.query
   if (provider === 'cloudrun' && action === 'setStoreOpen' && !payload.store) payload.store = { id: payload.storeId, open: payload.isOpen }
+  if (provider === 'cloudrun' && action === 'toggleProduct' && !payload.product) {
+    const { productId, status, version } = payload
+    if (!Number.isSafeInteger(version) || version < 0) throw new Error('商品版本缺失，请刷新库存列表后重试')
+    payload.product = { id: productId, status, version }
+    delete payload.productId
+    delete payload.status
+    delete payload.version
+  }
   if (provider === 'cloudrun') {
     const run = config.cloudRun || {}
     if (!run.env || !run.service || !run.path || !run.path.startsWith('/')) throw new Error('请配置云托管环境 ID、服务名和接口路径')

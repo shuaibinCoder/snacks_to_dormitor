@@ -2,7 +2,8 @@
   <view class="tab {{activeTab === index ? 'active' : ''}}" wx:for="{{tabs}}" wx:key="*this" data-index="{{index}}" bindtap="switchTab">{{item}}<text wx:if="{{activeTab === index}}" class="tab-line"></text></view>
 </view>
 <view class="page order-list-page">
-  <view wx:if="{{displayOrders.length}}" class="order-list">
+  <view wx:if="{{loadError}}" class="empty"><view>{{loadError}}</view><view class="go-shop" bindtap="loadOrders">点击重试</view></view>
+  <view wx:elif="{{displayOrders.length}}" class="order-list">
     <view class="order-card card" wx:for="{{displayOrders}}" wx:key="_id" data-id="{{item._id}}" bindtap="openOrder">
       <view class="order-head"><view class="store-title"><text class="mini-logo">{{item.storeLogoEmoji}}</text>{{item.storeName}} <text class="chevron">›</text></view><text class="status-pill {{item.statusClass}}">{{item.statusText}}</text></view>
       <view class="order-goods">

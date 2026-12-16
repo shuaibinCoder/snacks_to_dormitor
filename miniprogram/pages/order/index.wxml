@@ -7,6 +7,7 @@
       <view class="status-desc">{{order.description}}</view>
       <view wx:if="{{countdown && !deadlineReached}}" class="order-countdown">接单剩余 {{countdown}}</view>
       <view wx:if="{{deadlineReached}}" class="order-countdown">接单时间已到，正在确认结果</view>
+      <view wx:if="{{loadError}}" class="order-countdown" bindtap="retryLoad">{{loadError}} · 点击重试</view>
       <view wx:if="{{order.rejectReasonLabel}}" class="order-countdown">拒单原因：{{order.rejectReasonLabel}}</view>
     </view>
     <view class="status-emoji">{{order.status === 'COMPLETED' ? '🎉' : (order.status === 'CANCELED' || order.status === 'REJECTED' || order.status === 'TIMEOUT_CLOSED' ? '🧾' : '🛵')}}</view>
@@ -41,6 +42,10 @@
     <view class="info-title">订单进度</view>
     <view class="timeline-item" wx:for="{{order.timeline}}" wx:key="time"><text class="dot"></text><text class="timeline-text">{{item.text}}</text><text class="timeline-time">{{item.time}}</text></view>
   </view>
+</view>
+<view wx:else class="empty">
+  <view>{{loading ? '正在加载订单…' : loadError || '订单加载失败'}}</view>
+  <view wx:if="{{!loading}}" class="go-shop" bindtap="retryLoad">点击重试</view>
 </view>
 
 <view wx:if="{{order && action && !deadlineReached}}" class="fixed-bottom action-bottom">

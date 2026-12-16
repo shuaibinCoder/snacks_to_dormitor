@@ -52,7 +52,7 @@ Page({
         if (full) this.setData({ store })
         const [stats, unread] = await Promise.all([
           api.request('getMerchantStats'),
-          full ? api.request('getUnreadNotificationCount').catch(() => null) : Promise.resolve(null)
+          api.request('getUnreadNotificationCount').catch(() => null)
         ])
         if (!current()) return
         const liveStore = { ...store }
@@ -88,24 +88,30 @@ Page({
     const minutes = started > 0 ? Math.floor(Math.max(0, (Number(stats.serverTime) || Date.now()) - started) / 60000) : 0
     const oldestWait = started > 0 && pending ? (minutes ? `最早一单已等 ${minutes} 分钟` : '最早一单等待不足 1 分钟') : ''
     const patch = { stats: { ...stats, pending }, todayAmountText: money(stats.todayAmount), oldestWait, refreshError: '' }
-    if (newlyPending && this.canMonitor(store)) {
+    const alert = newlyPending > 0 && this.canMonitor(store)
+    if (alert) {
       patch.noticeText = `收到 ${newlyPending} 笔待接新订单`
       patch.noticeOrderId = fresh[0] || ''
-      if (this.data.vibrationEnabled && typeof wx.vibrateShort === 'function') wx.vibrateShort({ type: 'medium', fail() {} })
-      if (this.data.soundEnabled && typeof wx.createInnerAudioContext === 'function') {
-        if (!this._audio) {
-          this._audio = wx.createInnerAudioContext()
-          this._audio.src = '/audio/order-chime.m4a'
-          this._audio.onError(() => {})
-        }
-        this._audio.stop()
-        this._audio.play()
-      }
     } else if (!pending || !this.canMonitor(store) || (ids && this.data.noticeOrderId && !ids.includes(this.data.noticeOrderId))) {
       patch.noticeText = ''
       patch.noticeOrderId = ''
     }
     this.setData(patch)
+    // 手机不支持其中一个音效 API 时，仍保留新单卡片、数量和另一种提示。
+    if (alert && this.data.vibrationEnabled && typeof wx.vibrateShort === 'function') {
+      try { wx.vibrateShort({ type: 'medium', fail() {} }) } catch (error) { console.warn('新单震动不可用', error) }
+    }
+    if (alert && this.data.soundEnabled && typeof wx.createInnerAudioContext === 'function') {
+      try {
+        if (!this._audio) {
+          this._audio = wx.createInnerAudioContext()
+          this._audio.src = '/audio/order-chime.m4a'
+          this._audio.onError(error => console.warn('新单提示音播放失败', error))
+        }
+        this._audio.stop()
+        this._audio.play()
+      } catch (error) { console.warn('新单提示音不可用', error) }
+    }
   },
   saveAlertPreference(event) {
     const key = event.currentTarget.dataset.kind

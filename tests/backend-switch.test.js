@@ -504,12 +504,17 @@ test('云托管 HTTP 200 但正文不是业务 JSON，单独报格式问题', as
 })
 
 
-test('Java 搜店和营业开关补兼容字段，原云函数请求不变', async () => {
+test('Java 搜店、营业开关和商品上下架使用 Java 接口字段', async () => {
   app.globalData.backendProvider = 'cloudrun'
   await api.request('listStores', { query: '文武' })
   assert.equal(calls.at(-1)[1].data.keyword, '文武')
   await api.request('setStoreOpen', { storeId: 's', isOpen: false })
   assert.deepEqual(calls.at(-1)[1].data.store, { id: 's', open: false })
+  await api.request('toggleProduct', { productId: 'p', status: 'OFF', version: 0 })
+  assert.deepEqual(calls.at(-1)[1].data, { action: 'toggleProduct', product: { id: 'p', status: 'OFF', version: 0 } })
+  const before = calls.length
+  await assert.rejects(api.request('toggleProduct', { productId: 'p', status: 'ON' }), /商品版本缺失/)
+  assert.equal(calls.length, before)
   app.globalData.backendProvider = 'cloudfunction'
   await api.request('listStores', { query: '文武' })
   assert.deepEqual(calls.at(-1)[1].data, { query: '文武', action: 'listStores' })

@@ -2,15 +2,30 @@ const api = require('../../utils/api')
 const { decorateProduct, decorateOrder } = require('../../utils/format')
 
 Page({
-  data: { activeTab: 'products', store: null, products: [], orders: [], orderFilter: 'all' },
+  data: { activeTab: 'products', store: null, products: [], orders: [], loading: true, loadError: '', productsError: '', ordersError: '' },
   onLoad(options) { if (options.tab === 'orders') this.setData({ activeTab: 'orders' }) },
-  onShow() { this.loadData() },
+  onShow() { return this.loadData() },
   onPullDownRefresh() { this.loadData().finally(() => wx.stopPullDownRefresh()) },
   async loadData() {
-    const store = await api.request('getMyStore')
-    if (!store || store.approvalStatus !== 'APPROVED') return wx.redirectTo({ url: '/pages/merchant-apply/index' })
-    const [products, orders] = await Promise.all([api.request('listProducts', { storeId: store._id }), api.request('listOrders', { role: 'merchant' })])
-    this.setData({ store, products: products.map(decorateProduct), orders: orders.map(decorateOrder) })
+    this.setData({ loading: true, loadError: '', productsError: '', ordersError: '' })
+    try {
+      const store = await api.request('getMyStore')
+      if (!store || store.approvalStatus !== 'APPROVED') return wx.redirectTo({ url: '/pages/merchant-apply/index' })
+      this.setData({ store })
+      // 商品和订单分别处理。订单表未升级或请求失败时，不应把商品库存也显示为空。
+      await Promise.all([
+        api.request('listProducts', { storeId: store._id })
+          .then(products => this.setData({ products: products.map(decorateProduct) }))
+          .catch(error => this.setData({ productsError: error.message || '商品加载失败' })),
+        api.request('listOrders', { role: 'merchant' })
+          .then(orders => this.setData({ orders: orders.map(decorateOrder) }))
+          .catch(error => this.setData({ ordersError: error.message || '订单加载失败' }))
+      ])
+    } catch (error) {
+      this.setData({ loadError: error.message || '店铺资料加载失败' })
+    } finally {
+      this.setData({ loading: false })
+    }
   },
   switchTab(event) { this.setData({ activeTab: event.currentTarget.dataset.tab }); wx.setNavigationBarTitle({ title: event.currentTarget.dataset.tab === 'products' ? '商品库存' : '订单管理' }) },
   editProduct(event) { const id = event.currentTarget.dataset.id; wx.navigateTo({ url: `/pages/merchant-product/index${id ? '?id=' + id : ''}` }) },
@@ -26,7 +41,7 @@ Page({
       success: async result => {
         if (!result.confirm) return
         try {
-          await api.request('toggleProduct', { productId: item._id, status: nextStatus })
+          await api.request('toggleProduct', { productId: item._id, status: nextStatus, version: item.version })
           await this.loadData()
           wx.showToast({ title: nextStatus === 'ON' ? '已上架' : '已下架' })
         } catch (error) {

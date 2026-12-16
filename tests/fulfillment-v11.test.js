@@ -42,12 +42,13 @@ test('营业工作台按订单 ID 发现新单，不重复响铃，跳转查看�
   const calls = []
   const sounds = []
   const navigation = []
+  let unread = 1
   let snapshot = { pending: 1, pendingOrderIds: ['old'], oldestPendingCreatedAt: 930000, serverTime: 1000000 }
   const p = mount('merchant', {
     request: async action => {
       calls.push(action)
       if (action === 'getMyStore') return store('shop')
-      if (action === 'getUnreadNotificationCount') return { total: 1 }
+      if (action === 'getUnreadNotificationCount') return { total: unread }
       if (action === 'getMerchantStats') return snapshot
       throw new Error(`unexpected action ${action}`)
     },
@@ -65,8 +66,10 @@ test('营业工作台按订单 ID 发现新单，不重复响铃，跳转查看�
   assert.equal(sounds.length, 0)
   // 待接单总量不变（旧单完成，新单进来），仍应按 ID 发现新单。
   snapshot = { ...snapshot, pendingOrderIds: ['new'] }
+  unread = 2
   await p.run(12000)
   assert.equal(p.page.data.noticeOrderId, 'new')
+  assert.equal(p.page.data.unreadCount, 2)
   assert.deepEqual(sounds, ['vibrate', 'play'])
   p.page.openNewOrder()
   assert.equal(navigation[0], '/pages/order/index?id=new&mode=merchant')
@@ -98,6 +101,49 @@ test('工作台离开时忽略在途的轮询结果；打烊时不继续请求',
   const closed = mount('merchant', { request: async action => action === 'getMyStore' ? { ...store('shop'), isOpen: false } : {} })
   await closed.page.onShow()
   assert.equal(closed.timers.size, 0)
+})
+
+test('商家订单加载失败时仍能操作商品库存，上下架使用当前版本', async () => {
+  let confirm
+  const changes = []
+  let status = 'ON'
+  const p = mount('merchant-products', {
+    request: async (action, data) => {
+      if (action === 'getMyStore') return store('shop')
+      if (action === 'listProducts') return [{ _id: 'p', version: 3, status }]
+      if (action === 'listOrders') throw new Error('服务暂时不可用：HTTP 500')
+      if (action === 'toggleProduct') { changes.push(data); status = data.status; return true }
+      throw new Error(`unexpected action ${action}`)
+    },
+    wx: { showModal: options => { confirm = options.success }, showToast() {} }
+  })
+  await p.page.onShow()
+  assert.equal(p.page.data.products.length, 1)
+  assert.equal(p.page.data.productsError, '')
+  assert.match(p.page.data.ordersError, /HTTP 500/)
+  assert.equal(p.page.data.loading, false)
+  p.page.toggleProduct({ currentTarget: { dataset: { id: 'p' } } })
+  await confirm({ confirm: true })
+  assert.equal(changes.length, 1)
+  assert.equal(changes[0].productId, 'p')
+  assert.equal(changes[0].version, 3)
+  assert.equal(p.page.data.products[0].status, 'OFF')
+})
+
+test('订单详情保留 HTTP 错误而非空白，重试成功后显示订单', async () => {
+  let reads = 0
+  const p = mount('order', { request: async () => {
+    if (++reads === 1) throw new Error('云托管请求失败：HTTP 503')
+    return { _id: 'o', status: 'COMPLETED' }
+  } })
+  p.page.onLoad({ id: 'o' })
+  await p.page.onShow()
+  assert.match(p.page.data.loadError, /HTTP 503/)
+  assert.equal(p.page.data.loading, false)
+  assert.equal(p.page.data.order, null)
+  await p.page.retryLoad()
+  assert.equal(p.page.data.order.status, 'COMPLETED')
+  assert.equal(p.page.data.loadError, '')
 })
 
 test('待接单按服务端时间倒计时，时间到查询服务端关单并停止刷新', async () => {

@@ -18,7 +18,7 @@ const descriptions = {
 
 Page({
   data: { orderId: '', order: null, merchantMode: false, action: null, created: false, countdown: '',
-    deadlineReached: false, updating: false },
+    deadlineReached: false, updating: false, loading: true, loadError: '' },
   onLoad(options) { this.setData({ orderId: options.id, merchantMode: options.mode === 'merchant', created: options.created === '1' }) },
   onShow() { this._visible = true; return this.loadOrder() },
   onHide() { this.stop() },
@@ -30,19 +30,25 @@ Page({
     clearInterval(this._clock)
   },
   onPullDownRefresh() { this.loadOrder().finally(() => wx.stopPullDownRefresh()) },
+  retryLoad() { return this.loadOrder() },
   async loadOrder(quiet = false) {
     const session = this._session
     const current = () => this._visible && this._session === session
     if (!current()) return
     // 同一页面只允许一条读取请求在途。
     if (this._loading && this._loading.session === session) return this._loading.promise
+    if (!this.data.order) this.setData({ loading: true, loadError: '' })
     const promise = (async () => {
       try {
         const raw = await api.request('getOrder', { orderId: this.data.orderId })
         if (!raw) throw new Error('订单不存在')
         if (current()) this.applyOrder(raw)
       } catch (error) {
-        if (!quiet && current()) wx.showToast({ title: error.message || '加载失败', icon: 'none' })
+        if (current()) {
+          const message = error.message || '订单加载失败'
+          this.setData({ loading: false, loadError: message })
+          if (!quiet && this.data.order) wx.showToast({ title: message, icon: 'none' })
+        }
       }
     })().finally(() => {
       if (this._loading && this._loading.promise === promise) this._loading = null
@@ -65,7 +71,7 @@ Page({
     clearInterval(this._clock)
     this._deadline = order.status === 'CREATED' ? Number(order.acceptDeadlineAt) || 0 : 0
     this._serverOffset = (Number(order.serverTime) || Date.now()) - Date.now()
-    this.setData({ order, action })
+    this.setData({ order, action, loading: false, loadError: '' })
     this.updateCountdown()
     if (this._deadline && !this.data.deadlineReached) this._clock = setInterval(() => this.updateCountdown(), 1000)
   },

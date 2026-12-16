@@ -1,5 +1,10 @@
 <view class="manage-tabs"><view class="manage-tab {{activeTab === 'products' ? 'active' : ''}}" data-tab="products" bindtap="switchTab">商品库存</view><view class="manage-tab {{activeTab === 'orders' ? 'active' : ''}}" data-tab="orders" bindtap="switchTab">订单管理<text wx:if="{{orders.length}}">{{orders.length}}</text></view></view>
-<view class="page manage-page">
+<view wx:if="{{loading}}" class="empty">正在加载…</view>
+<view wx:elif="{{loadError || (activeTab === 'products' ? productsError : ordersError)}}" class="empty">
+  <view>{{loadError || (activeTab === 'products' ? productsError : ordersError)}}</view>
+  <view class="add-empty" bindtap="loadData">点击重试</view>
+</view>
+<view wx:else class="page manage-page">
   <block wx:if="{{activeTab === 'products'}}">
     <view class="product-summary"><view><text>{{products.length}}</text><label>全部商品</label></view><view><text>{{products.length}}</text><label>库存记录</label></view><view class="add-product" bindtap="editProduct">＋ 添加商品</view></view>
     <view wx:if="{{products.length}}" class="merchant-product-list">

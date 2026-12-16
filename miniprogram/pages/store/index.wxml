@@ -51,4 +51,7 @@
     <view class="checkout-btn {{!cartCount || !store.isOpen ? 'disabled-checkout' : ''}}">{{store.isOpen ? (cartCount ? '去结算' : '选点想吃的') : '店铺已打烊'}}</view>
   </view>
 </view>
-<view wx:else class="empty"><text class="empty-icon">🏪</text>{{loading ? '正在进入小店…' : '店铺不存在'}}</view>
+<view wx:else class="empty">
+  <text class="empty-icon">🏪</text><view>{{loading ? '正在进入小店…' : loadError || '店铺不存在'}}</view>
+  <view wx:if="{{loadError}}" bindtap="loadStore">点击重试</view>
+</view>
