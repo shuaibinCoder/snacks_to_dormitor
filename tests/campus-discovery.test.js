@@ -24,7 +24,7 @@ function locationDriver(wx) {
   vm.runInNewContext(fs.readFileSync(require.resolve('../tools/campus-location.enabled'), 'utf8'), { wx, module })
   return module.exports
 }
-function mount(name, { rows = [a, b], custom, storage = new Map(), enableLocation = false, nearbyEnabled = false, locFail = false } = {}) {
+function mount(name, { rows = [a, b], custom, storage = new Map(), enableLocation = false, nearbyEnabled = false, apiSupported = true, locFail = false } = {}) {
   const calls = [], toasts = [], navigations = []
   let page, actionSheet, modal, locationCalls = 0
   const wx = {
@@ -40,6 +40,7 @@ function mount(name, { rows = [a, b], custom, storage = new Map(), enableLocatio
       else success(point)
     }
   }
+  if (!apiSupported) delete wx.getFuzzyLocation
   async function request(action, data = {}) {
     calls.push([action, plain(data)])
     if (custom) {
@@ -130,11 +131,32 @@ test('位置推荐只选有坐标且在范围内的校区，先确认再保存�
   assert.equal(denied.page.data.campusId, a._id)
 })
 
-test('运营开关、定位构建、可推荐校区缺任一项时不显示附近按钮，手动选择仍可用', async () => {
+test('运营开关开启就显示入口；未开通、不支持或无校区时只提示，不取位置', async () => {
+  for (const [options, message] of [
+    [{ enableLocation: false }, '附近校区定位暂未开通'],
+    [{ enableLocation: true, apiSupported: false }, '当前微信暂不支持定位'],
+    [{ enableLocation: true, rows: [c] }, '暂无可推荐校区']
+  ]) {
+    const home = mount('home', { ...options, nearbyEnabled: true })
+    await home.page.refreshHome()
+    assert.equal(home.page.data.showNearby, true)
+    assert.equal(home.locationCalls(), 0)
+    home.page.toggleCampusMenu()
+    await home.page.findNearby()
+    assert.equal(home.page.data.campusMenuOpen, false)
+    assert.equal(home.locationCalls(), 0)
+    assert.equal(home.sheet(), undefined)
+    assert.equal(home.page.data.locating, false)
+    assert.ok(home.toasts.at(-1).includes(message))
+    assert.ok(home.page.data.campusChoices.length > 1)
+    await home.page.changeCampus(tapCampus(home.page.data.campusChoices[1]._id))
+    assert.ok(home.page.data.campusId)
+  }
+})
+
+test('运营开关关闭或无法读取时隐藏入口，仍可手动选校区', async () => {
   for (const options of [
-    { enableLocation: false, nearbyEnabled: true },
     { enableLocation: true, nearbyEnabled: false },
-    { enableLocation: true, nearbyEnabled: true, rows: [c] },
     { enableLocation: true, nearbyEnabled: true, custom: action => action === 'getCampusDiscovery' ? Promise.reject(new Error('旧后端')) : undefined }
   ]) {
     const home = mount('home', options)
@@ -147,6 +169,7 @@ test('运营开关、定位构建、可推荐校区缺任一项时不显示附�
     assert.equal(home.page.data.campusMenuOpen, false)
     await home.page.findNearby()
     assert.equal(home.locationCalls(), 0)
+    assert.equal(home.toasts.length, 0)
   }
 })
 

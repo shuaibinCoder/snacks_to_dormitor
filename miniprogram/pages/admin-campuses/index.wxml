@@ -12,7 +12,7 @@
       </view>
       <view wx:if="{{!nearbySettingsLoaded}}" class="nearby-status nearby-status-warning" bindtap="loadData">无法读取运营开关，请确认 Java 服务和数据库升级后点击重试。</view>
       <block wx:else>
-        <view class="nearby-status" wx:if="{{!locationIncluded}}">当前小程序未打包定位能力。可先保存开关，微信权限通过后需上传含定位能力的版本。</view>
+        <view class="nearby-status" wx:if="{{!locationIncluded}}">当前小程序未打包定位能力。打开开关后，首页会显示按钮，点击提示「附近校区定位暂未开通」。微信权限通过并上传新版后才能定位。</view>
         <view class="nearby-status" wx:elif="{{!locationApiAvailable}}">当前设备的微信不支持定位接口；开关仍可保存。</view>
         <view class="nearby-status" wx:elif="{{!nearbyReadyCount}}">暂无可推荐校区。请填写公开中心点，并确认该校区有上线店铺。</view>
         <view class="nearby-status" wx:else>当前版本包含定位能力，实际调用还需微信接口权限和用户授权。</view>

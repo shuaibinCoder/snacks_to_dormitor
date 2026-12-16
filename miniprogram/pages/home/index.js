@@ -44,7 +44,7 @@ Page({
       this._campuses = choices
       this.setData({ campusChoices: [ALL_CAMPUSES, ...choices], campusId: current ? current._id : '',
         campusLabel: current ? current.label : ALL_CAMPUSES.label,
-        showNearby: discovery.nearbyEnabled === true && location.available() && choices.some(validPoint) })
+        showNearby: discovery.nearbyEnabled === true })
     } catch (error) {
       if (sequence !== this._campusSequence) return
       // 校区目录不可用或 Java 尚未升级时，全站搜店和分享进店仍可用。
@@ -100,8 +100,13 @@ Page({
   },
 
   async findNearby() {
-    if (!this.data.showNearby || this.data.locating || !location.available()) return
-    this.setData({ locating: true, campusMenuOpen: false })
+    if (!this.data.showNearby || this.data.locating) return
+    this.closeCampusMenu()
+    // 运营开关控制入口；只有准备好定位能力与校区后才向用户申请位置。
+    if (!location.included) return wx.showToast({ title: '附近校区定位暂未开通', icon: 'none' })
+    if (!location.available()) return wx.showToast({ title: '当前微信暂不支持定位，可手动选择', icon: 'none' })
+    if (!(this._campuses || []).some(validPoint)) return wx.showToast({ title: '暂无可推荐校区，可手动选择', icon: 'none' })
+    this.setData({ locating: true })
     try {
       const point = await location.getPoint()
       if (!this.data.showNearby) return
