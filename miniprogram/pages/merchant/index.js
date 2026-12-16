@@ -1,6 +1,8 @@
 const api = require('../../utils/api')
 const backend = require('../../utils/backend')
 const { money } = require('../../utils/format')
+const { ORDER_REJECT_REASONS } = require('../../utils/constants')
+const { merchantQueueRows, buildMerchantQueue, queueClock } = require('../../utils/merchant-queue')
 
 const POLL_DELAY = 12000
 const ALERT_PREFS = 'merchant_shift_alerts'
@@ -56,6 +58,8 @@ Page({
   data: {
     store: null, unreadCount: 0, stats: { pending: 0, delivering: 0, todayOrders: 0, lowStock: 0 },
     todayAmountText: '0.00', oldestWait: '', noticeText: '', noticeOrderId: '', refreshError: '',
+    queueTab: 'pending', queueReady: false, queueError: '', queueLimited: false, pendingQueue: [], fulfillmentQueue: [],
+    queueClocks: {}, orderActionId: '', alertSettingsOpen: false,
     ...alertPrefsView({}),
     soundNames: ALERT_SOUNDS.map(item => item.label), vibrationNames: ALERT_VIBRATIONS.map(item => item.label),
     soundFeedback: '', vibrationFeedback: '', toggling: false
@@ -72,6 +76,8 @@ Page({
     this._visible = false
     this._session = (this._session || 0) + 1
     clearTimeout(this._poll)
+    clearInterval(this._queueTicker)
+    this._orderDialog = null
     this.releaseAlertAudio()
     this.clearAlertVibrationRequest()
   },
@@ -82,12 +88,12 @@ Page({
   },
   schedule() {
     clearTimeout(this._poll)
-    if (this.canMonitor(this.data.store) && !this.data.toggling) {
+    if (this.canMonitor(this.data.store) && !this.data.toggling && !this.data.orderActionId) {
       this._poll = setTimeout(() => this.refresh(), POLL_DELAY)
     }
   },
   refresh(full = false) {
-    if (!this._visible) return Promise.resolve()
+    if (!this._visible || this.data.orderActionId) return Promise.resolve()
     const session = this._session
     if (this._loading && this._loading.session === session) return this._loading.promise
     const current = () => this._visible && this._session === session
@@ -99,31 +105,46 @@ Page({
           this.setData({ store: null })
           return wx.redirectTo({ url: '/pages/merchant-apply/index' })
         }
+        if (this.data.store && this.data.store._id !== store._id) {
+          this._queueOrders = []
+          clearInterval(this._queueTicker)
+          this.setData({ queueReady: false, queueError: '', queueLimited: false, pendingQueue: [], fulfillmentQueue: [], queueClocks: {} })
+        }
         if (full) this.setData({ store })
-        let [stats, unread] = await Promise.all([
-          api.request('getMerchantStats'),
+        const [statsResult, unread] = await Promise.all([
+          api.request('getMerchantStats').then(value => ({ value })).catch(error => ({ error })),
           api.request('getUnreadNotificationCount').catch(() => null)
         ])
         if (!current()) return
-        const liveStore = { ...store }
-        if (typeof stats.isOpen === 'boolean') liveStore.isOpen = stats.isOpen
-        if (stats.platformStatus) liveStore.platformStatus = stats.platformStatus
+        const stats = statsResult.value
         const java = backend.provider() === 'cloudrun'
-        let detailsError = ''
-        // 旧版 Java 统计只返回笔数，不能用笔数判断哪些订单已经提醒过。
-        if (java && this.canMonitor(liveStore) && pendingCount(stats) > 0 && !Array.isArray(stats.pendingOrderIds)) {
-          try {
-            const orders = await api.request('listOrders', { role: 'merchant' })
-            if (!Array.isArray(orders)) throw new Error('订单列表返回格式不正确')
-            stats = { ...stats, pendingOrderIds: orders.filter(order => order && order.storeId === liveStore._id && order.status === 'CREATED').map(order => order._id) }
-          } catch (error) {
-            detailsError = `读取待接单明细失败：${error.message || '请稍后重试'}`
-          }
-        }
-        if (!current()) return
+        const useQueueIds = stats && java && !Array.isArray(stats.pendingOrderIds)
+        const liveStore = { ...store }
+        if (stats && typeof stats.isOpen === 'boolean') liveStore.isOpen = stats.isOpen
+        if (stats && stats.platformStatus) liveStore.platformStatus = stats.platformStatus
         this.setData({ store: liveStore })
-        this.applyStats(liveStore, stats, java, detailsError)
         if (unread) this.setData({ unreadCount: Number(unread.total) || 0 })
+        // 正常版本先提示新单；订单明细慢或失败，不耽误统计里已识别到的提醒。
+        if (stats && !useQueueIds) this.applyStats(liveStore, stats, java)
+        if (!stats) this.setData({ refreshError: (statsResult.error && statsResult.error.message) || '经营统计加载失败' })
+        // 没有待接/履约订单时不反复拉取近期历史；首次进入、手动刷新仍会加载。
+        const needsQueue = full || !stats || typeof stats.delivering !== 'number' || pendingCount(stats) > 0 || stats.delivering > 0
+        const queueResult = needsQueue ? await api.request('listOrders', { role: 'merchant' }).then(orders => {
+          if (!Array.isArray(orders)) throw new Error('订单列表返回格式不正确')
+          return { orders }
+        }).catch(error => ({ error })) : { orders: [] }
+        if (!current()) return
+        if (queueResult.orders) {
+          const queue = this.showQueue(queueResult.orders, store._id, stats && stats.serverTime)
+          this.setData({ queueLimited: !!stats && queueResult.orders.length >= 100 && (pendingCount(stats) > queue.pendingQueue.length
+            || Number(stats.delivering || 0) > queue.fulfillmentQueue.length), queueError: '', queueReady: true })
+        } else {
+          this.setData({ queueError: queueResult.error.message || '订单列表加载失败' })
+        }
+        if (useQueueIds) {
+          // 老版 Java 复用同一份明细，失败时继续显示统计，不用笔数猜测哪些单已提醒。
+          this.applyStats(liveStore, queueResult.orders ? { ...stats, pendingOrderIds: this.data.pendingQueue.map(order => order._id) } : stats, java)
+        }
       } catch (error) {
         if (current()) this.setData({ refreshError: error.message || '刷新失败，请稍后重试' })
       }
@@ -134,7 +155,7 @@ Page({
     this._loading = { session, promise }
     return promise
   },
-  applyStats(store, stats, java, detailsError) {
+  applyStats(store, stats, java) {
     const pending = pendingCount(stats)
     const ids = Array.isArray(stats.pendingOrderIds)
       ? [...new Set(stats.pendingOrderIds.filter(id => typeof id === 'string' && !!id))] : null
@@ -149,7 +170,7 @@ Page({
     const started = Number(stats.oldestPendingCreatedAt)
     const minutes = started > 0 ? Math.floor(Math.max(0, (Number(stats.serverTime) || Date.now()) - started) / 60000) : 0
     const oldestWait = started > 0 && pending ? (minutes ? `最早一单已等 ${minutes} 分钟` : '最早一单等待不足 1 分钟') : ''
-    const patch = { stats: { ...stats, pending }, todayAmountText: money(stats.todayAmount), oldestWait, refreshError: detailsError || '' }
+    const patch = { stats: { ...stats, pending }, todayAmountText: money(stats.todayAmount), oldestWait, refreshError: '' }
     const alert = newlyPending > 0 && this.canMonitor(store)
     if (alert) {
       patch.noticeText = firstSnapshot ? `还有 ${newlyPending} 笔待接单` : `收到 ${newlyPending} 笔待接新订单`
@@ -170,6 +191,91 @@ Page({
     if (alert && this.data.vibrationEnabled) this.runAlertVibration()
     if (alert && this.data.soundEnabled) this.playAlertSound()
   },
+  showQueue(orders, storeId, serverTime) {
+    this._queueOrders = merchantQueueRows(orders, storeId)
+    const timedOrder = this._queueOrders.find(order => Number(order.serverTime) > 0)
+    const time = Number(serverTime) || (timedOrder && Number(timedOrder.serverTime))
+    if (time > 0) this._queueTimeOffset = time - Date.now()
+    const queue = buildMerchantQueue(this._queueOrders)
+    this.setData(queue)
+    clearInterval(this._queueTicker)
+    if (this.updateQueueClocks()) this._queueTicker = setInterval(() => {
+      if (!this.updateQueueClocks()) clearInterval(this._queueTicker)
+    }, 1000)
+    return queue
+  },
+  updateQueueClocks() {
+    if (!this._visible) return false
+    const serverNow = Date.now() + (this._queueTimeOffset || 0)
+    let ticking = false
+    const queueClocks = {}
+    for (const order of this.data.pendingQueue) {
+      queueClocks[order._id] = queueClock(order.deadlineAt, serverNow)
+      if (order.deadlineAt > serverNow) ticking = true
+    }
+    this.setData({ queueClocks })
+    return ticking
+  },
+  switchQueue(event) {
+    const tab = event.currentTarget.dataset.tab
+    if (tab === 'pending' || tab === 'fulfillment') this.setData({ queueTab: tab })
+  },
+  retryQueue() { return this.refresh(true) },
+  openQueueOrder(event) {
+    const id = event.currentTarget.dataset.id
+    if (id) wx.navigateTo({ url: `/pages/order/index?id=${encodeURIComponent(id)}&mode=merchant` })
+  },
+  canHandleQueueOrder(id) {
+    const clock = this.data.queueClocks[id]
+    return this._visible && !this.data.orderActionId && !this.data.toggling && !(clock && clock.expired)
+      && this.data.pendingQueue.some(order => order._id === id)
+  },
+  acceptQueueOrder(event) {
+    if (!this._orderDialog) return this.handleQueueOrder(event.currentTarget.dataset.id, 'ACCEPTED')
+  },
+  rejectQueueOrder(event) {
+    const id = event.currentTarget.dataset.id
+    if (this._orderDialog || !this.canHandleQueueOrder(id)) return
+    const dialog = {}
+    this._orderDialog = dialog
+    wx.showActionSheet({
+      itemList: ORDER_REJECT_REASONS.map(reason => reason.label),
+      success: result => {
+        const reason = ORDER_REJECT_REASONS[result.tapIndex]
+        if (this._orderDialog === dialog && reason) return this.handleQueueOrder(id, 'REJECTED', reason.code)
+      },
+      complete: () => { if (this._orderDialog === dialog) this._orderDialog = null }
+    })
+  },
+  async handleQueueOrder(id, status, rejectReason) {
+    if (!this.canHandleQueueOrder(id)) return
+    clearTimeout(this._poll)
+    // 作废动作发出前的轮询结果，避免迟到的待接单列表覆盖接单结果。
+    this._session = (this._session || 0) + 1
+    const session = this._session
+    this.setData({ orderActionId: id })
+    try {
+      const result = await api.request('updateOrderStatus', { orderId: id, status, ...(rejectReason ? { rejectReason } : {}) })
+      if (!this._visible || this._session !== session) return
+      if (result && result.status && (!result._id || result._id === id)) {
+        this.showQueue(this._queueOrders.map(order => order._id === id ? { ...order, ...result } : order),
+          this.data.store._id, result.serverTime)
+      }
+      if (result && result.status === 'TIMEOUT_CLOSED') {
+        wx.showToast({ title: '订单已超时关闭', icon: 'none' })
+      } else if (result && result.status === status) {
+        wx.showToast({ title: status === 'ACCEPTED' ? '已接单' : '已拒单' })
+      } else {
+        wx.showToast({ title: '正在同步订单状态', icon: 'none' })
+      }
+    } catch (error) {
+      if (this._visible && this._session === session) wx.showToast({ title: error.message || '订单操作失败', icon: 'none' })
+    } finally {
+      this.setData({ orderActionId: '' })
+      if (this._visible) await this.refresh()
+    }
+  },
+  toggleAlertSettings() { this.setData({ alertSettingsOpen: !this.data.alertSettingsOpen }) },
   releaseAlertAudio() {
     clearTimeout(this._soundTimer)
     const audio = this._audio
@@ -301,7 +407,7 @@ Page({
     try { wx.setStorageSync(ALERT_PREFS, prefs) } catch (error) { console.warn('保存接单提醒设置失败', error) }
   },
   async toggleOpen() {
-    if (!this.data.store || this.data.toggling) return
+    if (!this.data.store || this.data.toggling || this.data.orderActionId) return
     if (this.data.store.platformStatus && this.data.store.platformStatus !== 'ACTIVE') return
     const willOpen = !this.data.store.isOpen
     clearTimeout(this._poll)
@@ -320,8 +426,7 @@ Page({
     }
   },
   openNewOrder() {
-    const id = this.data.noticeOrderId
-    wx.navigateTo({ url: id ? `/pages/order/index?id=${encodeURIComponent(id)}&mode=merchant` : '/pages/merchant-products/index?tab=orders' })
+    this.setData({ queueTab: 'pending' }, () => wx.pageScrollTo({ selector: '#merchant-order-queue', duration: 180 }))
   },
   goMessages() { wx.navigateTo({ url: '/pages/messages/index' }) },
   go(event) { wx.navigateTo({ url: event.currentTarget.dataset.url }) },

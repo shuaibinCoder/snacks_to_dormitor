@@ -1,8 +1,8 @@
 <view wx:if="{{store}}" class="merchant-page">
   <view class="dashboard-hero">
     <view class="dash-head"><view class="dash-store"><view class="dash-logo">{{store.logoEmoji}}</view><view><view class="dash-name">{{store.name}}</view><view class="dash-state">{{store.platformStatus && store.platformStatus !== 'ACTIVE' ? '○ 平台已暂停' : (store.isOpen ? '● 正在营业' : '○ 已打烊')}}</view></view></view><view class="dash-actions"><view class="notice-bell" bindtap="goMessages">🔔<text wx:if="{{unreadCount}}">{{unreadCount > 99 ? '99+' : unreadCount}}</text></view><view wx:if="{{!store.platformStatus || store.platformStatus === 'ACTIVE'}}" class="switch-btn {{store.isOpen ? 'open-btn' : ''}}" bindtap="toggleOpen">{{store.isOpen ? '打烊' : '开始营业'}}</view></view></view>
-    <view wx:if="{{noticeText}}" class="shift-new" bindtap="openNewOrder">{{noticeText}} · 去查看 ›</view>
-    <view wx:if="{{stats.pending}}" class="shift-pending" data-url="/pages/merchant-products/index?tab=orders" bindtap="go">
+    <view wx:if="{{noticeText}}" class="shift-new" bindtap="openNewOrder">{{noticeText}} · 去处理 ›</view>
+    <view wx:if="{{stats.pending}}" class="shift-pending" bindtap="openNewOrder">
       <view>待接单 {{stats.pending}} 笔</view><text>{{oldestWait || '点击查看待处理订单'}} ›</text>
     </view>
     <view class="today-label">今日成交额 <text>仅统计已完成订单</text></view><view class="today-amount"><text>¥</text>{{todayAmountText}}</view>
@@ -10,8 +10,42 @@
   </view>
 
   <view class="dashboard-body">
+    <view class="order-queue card" id="merchant-order-queue">
+      <view class="queue-head">
+        <view class="queue-title">处理订单</view>
+        <text class="queue-link" data-url="/pages/merchant-products/index?tab=orders" bindtap="go">全部订单 ›</text>
+      </view>
+      <view class="queue-tabs">
+        <view class="queue-tab {{queueTab === 'pending' ? 'queue-tab-active' : ''}}" data-tab="pending" bindtap="switchQueue">待接单 {{pendingQueue.length}}</view>
+        <view class="queue-tab {{queueTab === 'fulfillment' ? 'queue-tab-active' : ''}}" data-tab="fulfillment" bindtap="switchQueue">履约中 {{fulfillmentQueue.length}}</view>
+      </view>
+      <view wx:if="{{queueError}}" class="queue-hint shift-error">{{queueError}} <text class="queue-link" bindtap="retryQueue">重试 ›</text></view>
+      <view wx:if="{{refreshError}}" class="queue-hint shift-error">经营数据：{{refreshError}}</view>
+      <view wx:if="{{queueLimited}}" class="queue-hint">工作台只展示近期订单。如未找到某笔订单，可从对应的站内消息打开详情。</view>
+      <view wx:if="{{!queueReady && !queueError}}" class="queue-hint">正在加载订单…</view>
+      <view wx:if="{{queueReady && !queueError && !(queueTab === 'pending' ? pendingQueue.length : fulfillmentQueue.length)}}" class="queue-hint">{{queueTab === 'pending' ? '暂无待接单订单' : '暂无履约中的订单'}}</view>
+      <view class="queue-order" wx:for="{{queueTab === 'pending' ? pendingQueue : fulfillmentQueue}}" wx:key="_id">
+        <view class="queue-order-heading">
+          <text class="status-pill {{item.statusClass}}">{{item.statusText}}</text>
+          <text wx:if="{{item.status === 'CREATED' && queueClocks[item._id]}}" class="queue-clock {{queueClocks[item._id].expired ? 'shift-error' : ''}}">{{queueClocks[item._id].text}}</text>
+          <text wx:if="{{item.status !== 'CREATED'}}" class="queue-clock">{{item.createdAtText}}</text>
+        </view>
+        <view class="queue-order-items">{{item.itemSummary}}</view>
+        <view class="queue-order-location">交付位置：{{item.locationText}}</view>
+        <view class="queue-order-bottom"><text>¥{{item.totalText}} · 线下付款</text><text class="queue-link" data-id="{{item._id}}" bindtap="openQueueOrder">订单详情 ›</text></view>
+        <view wx:if="{{item.status === 'CREATED'}}" class="queue-actions">
+          <button size="mini" class="queue-reject" data-id="{{item._id}}" disabled="{{!!orderActionId || toggling || (queueClocks[item._id] && queueClocks[item._id].expired)}}" bindtap="rejectQueueOrder">拒单</button>
+          <button size="mini" class="queue-accept" data-id="{{item._id}}" loading="{{orderActionId === item._id}}" disabled="{{!!orderActionId || toggling || (queueClocks[item._id] && queueClocks[item._id].expired)}}" bindtap="acceptQueueOrder">接单</button>
+        </view>
+      </view>
+    </view>
     <view class="shift-options card">
-      <view class="shift-title">前台接单提醒</view>
+      <view class="shift-settings-head" bindtap="toggleAlertSettings">
+        <view class="shift-title">前台接单提醒</view>
+        <text class="queue-link">{{alertSettingsOpen ? '收起' : '展开设置'}} ›</text>
+      </view>
+      <view wx:if="{{!alertSettingsOpen}}" class="shift-copy">提示音{{soundEnabled ? '已开' : '已关'}} · 震动{{vibrationEnabled ? '已开' : '已关'}}</view>
+      <block wx:if="{{alertSettingsOpen}}">
       <view class="shift-copy">营业时进入工作台会补提醒未提示的待接单，停留时约每 12 秒刷新。离开页面后请留意站内消息。</view>
       <view class="shift-row"><text>新订单提示音</text><switch checked="{{soundEnabled}}" data-kind="sound" color="#f36a2d" bindchange="saveAlertPreference" /></view>
       <picker mode="selector" range="{{soundNames}}" value="{{soundIndex}}" bindchange="selectAlertSound">
@@ -29,7 +63,7 @@
       </view>
       <view wx:if="{{soundFeedback}}" class="shift-copy shift-feedback">提示音：{{soundFeedback}}</view>
       <view wx:if="{{vibrationFeedback}}" class="shift-copy shift-feedback">震动：{{vibrationFeedback}}</view>
-      <view wx:if="{{refreshError}}" class="shift-copy shift-error">刷新失败：{{refreshError}}</view>
+      </block>
     </view>
     <view class="section-title dash-title">经营工具</view>
     <view class="tool-grid">

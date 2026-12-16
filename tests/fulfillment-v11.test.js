@@ -38,6 +38,11 @@ function mount(name, { request, wx = {}, now = 1_000_000, storage = new Map() } 
 
 const store = id => ({ _id: id, approvalStatus: 'APPROVED', platformStatus: 'ACTIVE', isOpen: true })
 const remindedKey = id => cacheKey(`merchant_reminded_orders:${id}`)
+const workOrder = (_id, status = 'CREATED', extra = {}) => ({
+  _id, status, storeId: 'shop', serverTime: 2000000, createdAt: 1980000, location: '1 栋 101', totalAmount: 900,
+  items: [{ name: '可乐', quantity: 2 }, { name: '饼干', quantity: 1 }], ...extra
+})
+const tapOrder = id => ({ currentTarget: { dataset: { id } } })
 
 function alertDevice(events) {
   return {
@@ -52,7 +57,7 @@ function alertDevice(events) {
   }
 }
 
-test('营业工作台按订单 ID 发现新单，不重复响铃，跳转查看且离开后停止', async () => {
+test('营业工作台按订单 ID 发现新单，不重复响铃，定位待接单且离开后停止', async () => {
   const calls = []
   const sounds = []
   const navigation = []
@@ -65,10 +70,12 @@ test('营业工作台按订单 ID 发现新单，不重复响铃，跳转查看�
       if (action === 'getMyStore') return store('shop')
       if (action === 'getUnreadNotificationCount') return { total: unread }
       if (action === 'getMerchantStats') return snapshot
+      if (action === 'listOrders') return snapshot.pendingOrderIds.map(id => workOrder(id))
       throw new Error(`unexpected action ${action}`)
     },
     wx: {
       ...alertDevice(sounds),
+      pageScrollTo: ({ selector }) => navigation.push(selector),
       navigateTo: ({ url }) => navigation.push(url)
     }
   })
@@ -87,8 +94,12 @@ test('营业工作台按订单 ID 发现新单，不重复响铃，跳转查看�
   assert.deepEqual(sounds, ['vibrate', 'play'])
   assert.match(p.page.data.soundFeedback, /已开始播放/)
   assert.match(p.page.data.vibrationFeedback, /已接受短震请求/)
+  p.page.switchQueue({ currentTarget: { dataset: { tab: 'fulfillment' } } })
   p.page.openNewOrder()
-  assert.equal(navigation[0], '/pages/order/index?id=new&mode=merchant')
+  assert.equal(p.page.data.queueTab, 'pending')
+  assert.equal(navigation[0], '#merchant-order-queue')
+  p.page.openQueueOrder(tapOrder('new'))
+  assert.equal(navigation[1], '/pages/order/index?id=new&mode=merchant')
   await p.run(12000)
   assert.deepEqual(sounds, ['vibrate', 'play'])
   assert.equal(calls.filter(action => action === 'getMyStore').length, 1)
@@ -109,6 +120,7 @@ test('先下单再打开工作台会补提醒，合并响一次，退出重进�
       if (action === 'getMyStore') return store(shopId)
       if (action === 'getMerchantStats') return { pending: 2, pendingOrderIds: ids }
       if (action === 'getUnreadNotificationCount') return { total: 2 }
+      if (action === 'listOrders') return ids.map(id => workOrder(id, 'CREATED', { storeId: shopId }))
       throw new Error(`unexpected action ${action}`)
     }
   })
@@ -141,7 +153,7 @@ test('先下单再打开工作台会补提醒，合并响一次，退出重进�
   anotherStore.page.onUnload()
 })
 
-test('旧版 Java 统计没返回订单 ID 时，用商家待接单明细补提醒；打烊时不查询或标记', async () => {
+test('旧版 Java 统计没返回订单 ID 时，复用商家订单明细；打烊时可查看但不提醒', async () => {
   let isOpen = false
   const sounds = [], listCalls = []
   const p = mount('merchant', {
@@ -159,16 +171,148 @@ test('旧版 Java 统计没返回订单 ID 时，用商家待接单明细补提�
     }
   })
   await p.page.onShow()
-  assert.deepEqual(listCalls, [])
+  assert.deepEqual(listCalls, ['merchant'])
+  assert.equal(p.page.data.pendingQueue[0]._id, 'pending')
   assert.deepEqual(sounds, [])
   isOpen = true
   await p.page.refresh(true)
-  assert.deepEqual(listCalls, ['merchant'])
+  assert.deepEqual(listCalls, ['merchant', 'merchant'])
   assert.equal(p.page.data.noticeOrderId, 'pending')
   assert.deepEqual(sounds, ['vibrate', 'play'])
   await p.run(12000)
   assert.deepEqual(sounds, ['vibrate', 'play'])
   p.page.onHide()
+})
+
+test('工作台按接单时限排序，用服务端时间倒计时，排除已结束或非本店订单', async () => {
+  const p = mount('merchant', { request: async action => {
+    if (action === 'getMyStore') return store('shop')
+    if (action === 'getUnreadNotificationCount') return { total: 0 }
+    if (action === 'getMerchantStats') return { pending: 3, delivering: 1, serverTime: 2000000 }
+    if (action === 'listOrders') return [
+      workOrder('later', 'CREATED', { acceptDeadlineAt: 2009000 }),
+      workOrder('other-shop', 'CREATED', { storeId: 'other' }),
+      workOrder('done', 'COMPLETED'), workOrder('delivering', 'DELIVERING'),
+      workOrder('no-deadline'), workOrder('urgent', 'CREATED', { acceptDeadlineAt: 2004000 })
+    ]
+    throw new Error(`unexpected action ${action}`)
+  } })
+  await p.page.onShow()
+  assert.deepEqual(Array.from(p.page.data.pendingQueue, row => row._id), ['urgent', 'later', 'no-deadline'])
+  assert.equal(p.page.data.fulfillmentQueue[0].statusText, '配送中')
+  assert.equal(p.page.data.pendingQueue[0].locationText, '1 栋 101')
+  assert.match(p.page.data.pendingQueue[0].itemSummary, /可乐 ×2.*共 3 件/)
+  assert.equal(p.page.data.queueClocks.urgent.text, '剩余 00:04')
+  assert.equal(p.page.data.queueClocks['no-deadline'].text, '未设置接单时限')
+  p.advance(4000)
+  await p.run(1000)
+  assert.equal(p.page.data.queueClocks.urgent.expired, true)
+  await p.page.acceptQueueOrder(tapOrder('urgent'))
+  assert.equal(p.page.data.orderActionId, '')
+  p.page.onHide()
+  assert.equal(p.timers.size, 0)
+})
+
+test('工作台可直接接单，同一点击只提交一次，迟到的轮询不能把已接单改回待接', async () => {
+  let order = workOrder('order'), pausePoll = false, releaseRead, releaseAccept
+  const writes = [], toasts = []
+  const p = mount('merchant', {
+    wx: { showToast: ({ title }) => toasts.push(title) },
+    request: async (action, payload) => {
+      if (action === 'getMyStore') return store('shop')
+      if (action === 'getUnreadNotificationCount') return { total: 0 }
+      if (action === 'getMerchantStats') return { pending: order.status === 'CREATED' ? 1 : 0, delivering: 1 }
+      if (action === 'listOrders') {
+        if (pausePoll) return new Promise(resolve => { releaseRead = resolve })
+        return [order]
+      }
+      if (action === 'updateOrderStatus') {
+        writes.push({ ...payload })
+        return new Promise(resolve => { releaseAccept = () => { order = { ...order, status: 'ACCEPTED' }; resolve(order) } })
+      }
+      throw new Error(`unexpected action ${action}`)
+    }
+  })
+  await p.page.onShow()
+  const oldOrder = order
+  pausePoll = true
+  const inFlight = p.run(12000)
+  await new Promise(resolve => setImmediate(resolve))
+  assert.equal(typeof releaseRead, 'function')
+  pausePoll = false
+  const wrote = p.page.acceptQueueOrder(tapOrder('order'))
+  await p.page.acceptQueueOrder(tapOrder('order'))
+  assert.deepEqual(writes, [{ orderId: 'order', status: 'ACCEPTED' }])
+  assert.equal(p.page.data.orderActionId, 'order')
+  releaseAccept()
+  await wrote
+  releaseRead([oldOrder])
+  await inFlight
+  assert.deepEqual(toasts, ['已接单'])
+  assert.equal(p.page.data.pendingQueue.length, 0)
+  assert.equal(p.page.data.fulfillmentQueue[0].statusText, '备货中')
+  assert.equal(p.page.data.orderActionId, '')
+  p.page.onUnload()
+})
+
+test('订单明细慢或失败时，待接单摘要仍可立即发出新单提醒', async () => {
+  const sounds = []
+  let rejectOrders
+  const p = mount('merchant', {
+    storage: new Map([['merchant_shift_alerts', { sound: true, vibration: true }]]),
+    wx: alertDevice(sounds),
+    request: async action => {
+      if (action === 'getMyStore') return store('shop')
+      if (action === 'getUnreadNotificationCount') return { total: 1 }
+      if (action === 'getMerchantStats') return { pending: 1, delivering: 0, pendingOrderIds: ['new'] }
+      if (action === 'listOrders') return new Promise((resolve, reject) => { rejectOrders = reject })
+      throw new Error(`unexpected action ${action}`)
+    }
+  })
+  const loading = p.page.onShow()
+  await new Promise(resolve => setImmediate(resolve))
+  assert.deepEqual(sounds, ['vibrate', 'play'])
+  assert.equal(p.page.data.noticeOrderId, 'new')
+  rejectOrders(new Error('HTTP 503'))
+  await loading
+  assert.equal(p.page.data.queueError, 'HTTP 503')
+  assert.equal(p.page.data.stats.pending, 1)
+  p.page.onUnload()
+})
+
+test('工作台拒单使用 Java 原因码，抢在到期时操作以服务端超时结果为准', async () => {
+  let rows = [workOrder('reject'), workOrder('late')], sheet
+  const writes = [], toasts = []
+  const p = mount('merchant', {
+    wx: { showActionSheet: options => { sheet = options }, showToast: ({ title }) => toasts.push(title) },
+    request: async (action, payload) => {
+      if (action === 'getMyStore') return store('shop')
+      if (action === 'getUnreadNotificationCount') return { total: 0 }
+      if (action === 'getMerchantStats') return { pending: rows.filter(row => row.status === 'CREATED').length }
+      if (action === 'listOrders') return rows
+      if (action === 'updateOrderStatus') {
+        writes.push({ ...payload })
+        const status = payload.orderId === 'late' ? 'TIMEOUT_CLOSED' : 'REJECTED'
+        rows = rows.map(row => row._id === payload.orderId ? { ...row, status } : row)
+        return rows.find(row => row._id === payload.orderId)
+      }
+      throw new Error(`unexpected action ${action}`)
+    }
+  })
+  await p.page.onShow()
+  p.page.rejectQueueOrder(tapOrder('reject'))
+  assert.equal(sheet.itemList[1], '超出配送范围')
+  await sheet.success({ tapIndex: 1 })
+  sheet.complete()
+  await p.page.acceptQueueOrder(tapOrder('late'))
+  assert.deepEqual(writes, [
+    { orderId: 'reject', status: 'REJECTED', rejectReason: 'OUT_OF_RANGE' },
+    { orderId: 'late', status: 'ACCEPTED' }
+  ])
+  assert.deepEqual(toasts, ['已拒单', '订单已超时关闭'])
+  assert.equal(p.page.data.pendingQueue.length, 0)
+  assert.equal(p.page.data.fulfillmentQueue.length, 0)
+  p.page.onUnload()
 })
 
 function mountDeviceTest(wx) {
@@ -179,6 +323,7 @@ function mountDeviceTest(wx) {
       if (action === 'getMyStore') return { ...store('shop'), isOpen: false }
       if (action === 'getUnreadNotificationCount') return { total: 0 }
       if (action === 'getMerchantStats') return { pending: 0 }
+      if (action === 'listOrders') return []
       throw new Error(`unexpected action ${action}`)
     },
     wx
@@ -216,6 +361,7 @@ test('提示音、音量和长震保存到本机，试听与轮询查到新单�
       if (action === 'getMyStore') return store('shop')
       if (action === 'getMerchantStats') return { pending: ids.length, pendingOrderIds: ids }
       if (action === 'getUnreadNotificationCount') return { total: ids.length }
+      if (action === 'listOrders') return ids.map(id => workOrder(id))
       throw new Error(`unexpected action ${action}`)
     },
     wx: {
@@ -325,6 +471,7 @@ test('工作台离开时忽略在途的轮询结果；打烊时不继续请求',
   const p = mount('merchant', { request: async action => {
     if (action === 'getMyStore') return store('shop')
     if (action === 'getUnreadNotificationCount') return { total: 2 }
+    if (action === 'listOrders') return []
     if (polling) return new Promise(resolve => { finish = resolve })
     return { pending: 0, pendingOrderIds: [] }
   } })
