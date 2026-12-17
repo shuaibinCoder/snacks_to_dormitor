@@ -1,0 +1,8 @@
+.building-form { padding:28rpx; }
+.building-sub { color:#75675b; font-size:24rpx; line-height:1.5; margin:12rpx 0; }
+.building-input { height:84rpx; padding:0 20rpx; background:#f8f6f2; border-radius:18rpx; margin:20rpx 0; }
+.building-actions { display:flex; gap:16rpx; }
+.building-actions button { flex:1; }
+.building-list-title { margin:30rpx 4rpx 16rpx; }
+.building-row { padding:24rpx; display:flex; justify-content:space-between; gap:14rpx; margin-bottom:14rpx; }
+.building-edit { flex:none; color:#a64c21; font-size:24rpx; }

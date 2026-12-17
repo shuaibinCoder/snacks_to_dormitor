@@ -11,6 +11,32 @@
   </view>
   <view wx:if="{{store}}" class="section-label">服务校区</view>
   <view wx:if="{{store}}" class="form-card"><view class="form-row"><text>{{campusLabel || (store.campusId ? '已登记' : '暂无校区')}}</text></view><view class="form-row"><text>如需补填或调整服务校区，请联系平台。</text></view></view>
+  <block wx:if="{{deliveryManaged && store}}">
+    <view class="section-label" id="delivery">配送范围</view>
+    <view class="form-card range-form">
+      <view class="range-current">{{deliveryDirty ? '配送范围有未保存的修改' : (savedBuildings ? '已配置：' + savedBuildings : '未配置配送范围，暂不能接新单')}}</view>
+      <view wx:if="{{!store.campusId}}" class="range-hint">请联系平台为店铺补填服务校区。</view>
+      <view wx:elif="{{deliveryLoading}}" class="range-hint">正在加载楼栋…</view>
+      <view wx:elif="{{deliveryError}}" class="range-hint" bindtap="loadDelivery">{{deliveryError}} · 点击重试</view>
+      <view wx:elif="{{!directory.length}}" class="range-hint">本校区还没有楼栋，请联系平台录入后再设置。</view>
+      <block wx:else>
+        <picker range="{{baseOptions}}" range-key="name" value="{{baseBuildingIndex}}" bindchange="onBaseBuilding" disabled="{{savingDelivery}}">
+          <view class="form-row"><text class="form-label">店铺所在楼栋</text><text class="range-picker-text">{{baseBuildingName || '请选择本栋'}} ›</text></view>
+        </picker>
+        <view wx:if="{{baseBuildingId}}" class="range-building-options">
+          <view class="range-hint">默认只送本栋，可额外勾选确实能送达的邻楼。</view>
+          <scroll-view wx:if="{{buildingChoices.length}}" scroll-y class="range-scroll">
+            <checkbox-group bindchange="onAdditionalBuildings">
+              <label wx:for="{{buildingChoices}}" wx:key="_id" class="range-option"><checkbox color="#D8642B" value="{{item._id}}" checked="{{item.selected}}" disabled="{{savingDelivery}}" /><text>{{item.name}}</text></label>
+            </checkbox-group>
+          </scroll-view>
+        </view>
+        <view class="form-row"><text>支持到店自取</text><switch checked="{{pickupEnabled}}" color="#B54A21" disabled="{{savingDelivery}}" bindchange="onPickupEnabled" /></view>
+        <view wx:if="{{pickupEnabled}}" class="form-row"><input class="form-input" value="{{pickupPoint}}" maxlength="80" placeholder="公开交接点，如一楼大厅（不填房间号）" data-field="pickupPoint" bindinput="onField" /></view>
+        <button class="secondary-btn range-save" disabled="{{saving || savingDelivery}}" bindtap="saveDelivery">{{savingDelivery ? '保存中…' : '保存配送范围'}}</button>
+      </block>
+    </view>
+  </block>
   <view class="section-label">配送设置</view>
   <view class="form-card">
     <view class="form-row"><text class="form-label">预计送达</text><input class="form-input" type="number" placeholder="分钟" value="{{deliveryMinutes}}" data-field="deliveryMinutes" bindinput="onField" /><text class="unit">分钟</text></view>
@@ -21,4 +47,4 @@
   <view class="form-card"><textarea class="form-textarea" maxlength="80" placeholder="如：只送 3 号楼，23:30 后请到一楼取货" value="{{notice}}" data-field="notice" bindinput="onField" /><view class="counter">{{notice.length}}/80</view></view>
   <view class="agreement">提交代表你承诺商品来源正规、未过期，并遵守平台禁售规则及所在学校管理规定。</view>
 </view>
-<view class="fixed-bottom"><view class="primary-btn" bindtap="save">{{saving ? '保存中…' : (store ? '保存设置' : '创建店铺')}}</view></view>
+<view class="fixed-bottom"><view class="primary-btn" bindtap="save">{{saving ? '保存中…' : (store ? '保存店铺基本资料' : '创建店铺')}}</view></view>

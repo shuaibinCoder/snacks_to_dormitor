@@ -108,13 +108,19 @@ test('云托管未加载模板时不能沿用云函数模板；授权 API 保持
 test('结算超时重试恢复原请求和授权，内容变化阻断且成功后清理', async () => {
   app.globalData.backendProvider = 'cloudrun'
   const pending = backend.savePendingCheckout({ store: { _id: 'cr_store', deliveryFee: 0 }, items: [{ _id: 'cr_product', price: 500, quantity: 2 }] })
-  api.saveProfile({ contactName: '测试同学', phone: '13800000000', location: '1号楼101' })
+  api.saveProfile({ contactName: '测试同学', phone: '13800000000', location: '历史自由文本' })
+  wx.setStorageSync(backend.cacheKey('snacks_checkout_dorm_address'), {
+    deliveryCampusId: 'school', deliveryBuildingId: 'dorm', location: '101门口', label: '测试大学 · 1号楼'
+  })
   let authorizations = 0
   const requests = [], redirects = [], toasts = []
   wx.showToast = value => toasts.push(value.title)
   wx.showModal = value => value.success({ confirm: true })
   wx.redirectTo = value => redirects.push(value.url)
   wx.cloud.callContainer = async ({ data }) => {
+    if (data.action === 'getStoreDelivery') return { statusCode: 200, data: { success: true, data: {
+      ready: true, campusId: 'school', campusLabel: '测试大学', buildings: [{ _id: 'dorm', name: '1号楼' }], deliveryFee: 0
+    } } }
     requests.push(JSON.parse(JSON.stringify(data)))
     assert.equal(backend.getPendingCheckout().attempt.requestId, pending.requestId)
     if (requests.length === 1) throw new Error('timeout')
@@ -130,6 +136,7 @@ test('结算超时重试恢复原请求和授权，内容变化阻断且成功�
         if (name === '../../utils/backend') return backend
         if (name === '../../utils/constants') return require('../miniprogram/utils/constants')
         if (name === '../../utils/format') return require('../miniprogram/utils/format')
+        if (name === '../../utils/dorm-delivery') return require('../miniprogram/utils/dorm-delivery')
         if (name === '../../utils/notifications') return {
           primeNotificationConfig: async () => ({ enabled: true, templateId: 'current-template' }),
           requestSharedSubscription: () => { authorizations++; return Promise.resolve({ permission: 'ACCEPT', grantId: 'cr_grant' }) }

@@ -1,0 +1,18 @@
+<view class="page">
+  <view wx:if="{{loading}}" class="empty">正在加载楼栋目录…</view>
+  <view wx:elif="{{error}}" class="empty" bindtap="loadData">{{error}}<view class="building-sub">点击重试</view></view>
+  <block wx:else>
+    <view class="card building-form">
+      <view class="section-title">{{campusLabel}}</view>
+      <view class="building-sub">录入学校公开使用的楼栋名称，如「3 号楼」。不要填写房间号或个人信息。</view>
+      <input class="building-input" value="{{name}}" maxlength="40" placeholder="楼栋名称" bindinput="onName" />
+      <view class="building-actions">
+        <button wx:if="{{editingId}}" class="secondary-btn" disabled="{{saving}}" bindtap="resetForm">取消编辑</button>
+        <button class="primary-btn" disabled="{{saving}}" bindtap="saveBuilding">{{saving ? '保存中…' : (editingId ? '保存名称' : '新增楼栋')}}</button>
+      </view>
+    </view>
+    <view class="section-title building-list-title">已录入 · {{buildings.length}} 栋</view>
+    <view wx:for="{{buildings}}" wx:key="_id" class="card building-row" data-id="{{item._id}}" bindtap="editBuilding"><text>{{item.name}}</text><text class="building-edit">编辑 ›</text></view>
+    <view wx:if="{{!buildings.length}}" class="empty">请先添加楼栋，店主才能设置配送范围</view>
+  </block>
+</view>

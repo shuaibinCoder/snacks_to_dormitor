@@ -58,10 +58,17 @@ function saveCheckoutAttempt(order) {
   if (!pending || pending.requestId !== order.requestId) throw new Error('待结算数据已变化，请重新进入结算页')
   wx.setStorageSync(cacheKey('snacks_pending_checkout'), { ...pending, attempt: order })
 }
+/** Only clear an attempt after the server definitively rejected it before creation. */
+function clearCheckoutAttempt(requestId) {
+  const pending = getPendingCheckout()
+  if (!pending || pending.requestId !== requestId) return
+  const { attempt, ...draft } = pending
+  wx.setStorageSync(cacheKey('snacks_pending_checkout'), draft)
+}
 function clearPendingCheckout() { wx.removeStorageSync(cacheKey('snacks_pending_checkout')) }
 function errorDetail(error) {
   const detail = String(error && (error.message || error.errMsg) || (typeof error === 'string' ? error : '') || '未知错误')
   const code = error && (error.errCode === undefined ? error.code : error.errCode)
   return `${detail}${code === undefined || code === null ? '' : `（${code}）`}`
 }
-module.exports = { settings, ready, provider, label, namespace, cacheKey, withBackend, sourceMatches, checkEntry, savePendingCheckout, getPendingCheckout, saveCheckoutAttempt, clearPendingCheckout, errorDetail }
+module.exports = { settings, ready, provider, label, namespace, cacheKey, withBackend, sourceMatches, checkEntry, savePendingCheckout, getPendingCheckout, saveCheckoutAttempt, clearCheckoutAttempt, clearPendingCheckout, errorDetail }

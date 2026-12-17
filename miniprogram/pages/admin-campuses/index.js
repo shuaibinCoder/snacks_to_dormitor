@@ -79,6 +79,10 @@ Page({
       }
     } finally { this.setData({ pickingMap: false }) }
   },
+  manageBuildings(event) {
+    if (!this.data.canManage) return
+    wx.navigateTo({ url: `/pages/admin-buildings/index?id=${encodeURIComponent(event.currentTarget.dataset.id)}` })
+  },
   editCampus(event) {
     if (this.data.saving || this.data.pickingMap) return
     const campus = this.data.campuses.find(item => item._id === event.currentTarget.dataset.id)

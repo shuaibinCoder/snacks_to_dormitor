@@ -10,6 +10,9 @@
   </view>
 
   <view class="dashboard-body">
+    <view wx:if="{{store.baseBuildingId === '' || store.baseBuildingId === null}}" class="delivery-setup card" data-url="/pages/merchant-store/index" bindtap="go">
+      <view><view class="delivery-setup-title">先设置配送范围</view><view>没有配送楼栋时，店铺仍可浏览，但暂不接新单。</view></view><text>去设置 ›</text>
+    </view>
     <view class="order-queue card" id="merchant-order-queue">
       <view class="queue-head">
         <view class="queue-title">处理订单</view>

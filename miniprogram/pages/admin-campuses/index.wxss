@@ -23,3 +23,5 @@
 .campus-map-description { color:#62594f; }
 .campus-map-selection { color:#894321; }
 .campus-map-button { flex:none; padding:14rpx 20rpx; border-radius:16rpx; border:1rpx solid #edceb1; background:#fff6ec; color:#8c411b; font-size:25rpx; line-height:1.4; }
+
+.campus-row-actions { flex:none; display:flex; align-items:center; gap:20rpx; }

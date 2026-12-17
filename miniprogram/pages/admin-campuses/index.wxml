@@ -47,7 +47,7 @@
     </view>
     <view class="section-title campus-list-title">已录入校区</view>
     <view wx:for="{{campuses}}" wx:key="_id" class="card campus-item" data-id="{{item._id}}" bindtap="editCampus">
-      <view>{{item.label}}<view class="campus-hint">{{item.latitude != null ? '已配置中心点' : '仅支持手动选择'}}</view></view><text class="campus-edit">编辑 ›</text>
+      <view>{{item.label}}<view class="campus-hint">{{item.latitude != null ? '已配置中心点' : '仅支持手动选择'}}</view></view><view class="campus-row-actions"><text class="campus-edit" data-id="{{item._id}}" catchtap="manageBuildings">楼栋管理</text><text class="campus-edit">编辑 ›</text></view>
     </view>
     <view wx:if="{{!campuses.length}}" class="empty">暂无校区，请先新增</view>
   </block>

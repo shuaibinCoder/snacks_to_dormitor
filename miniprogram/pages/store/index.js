@@ -1,12 +1,13 @@
 const api = require('../../utils/api')
 const backend = require('../../utils/backend')
+const { buildingNames } = require('../../utils/dorm-delivery')
 const { rebuildFromOrder } = require('../../utils/reorder')
 const { decorateStore, decorateProduct, money } = require('../../utils/format')
 
 Page({
   data: {
     storeId: '', store: null, products: [], categories: [], activeCategory: '全部', displayProducts: [],
-    cartMap: {}, cartItems: [], cartCount: 0, cartTotal: '0.00', loading: true, loadError: '', reorderMessage: '', reorderIssues: []
+    cartMap: {}, cartItems: [], cartCount: 0, cartTotal: '0.00', loading: true, loadError: '', deliveryManaged: false, deliveryBuildings: '', reorderMessage: '', reorderIssues: []
   },
 
   onLoad(options) {
@@ -55,7 +56,8 @@ Page({
           reorderIssues = []
         }
       }
-      this.setData({ store: decorateStore(result.store), products, categories, activeCategory, cartMap, reorderMessage, reorderIssues, loading: false }, () => {
+      this.setData({ store: decorateStore(result.store), products, categories, activeCategory, cartMap, reorderMessage, reorderIssues, loading: false,
+        deliveryManaged: backend.provider() === 'cloudrun', deliveryBuildings: buildingNames(result.store.deliveryScope) }, () => {
         this.rebuildCart()
         this.filterProducts()
       })
@@ -97,6 +99,7 @@ Page({
 
   goCheckout() {
     if (!this.data.store || !this.data.store.isOpen) return wx.showToast({ title: '店铺已打烊', icon: 'none' })
+    if (this.data.deliveryManaged && !this.data.store.deliveryScope?.ready) return wx.showToast({ title: '店铺暂未配置配送范围', icon: 'none' })
     if (!this.data.cartCount) return
     const total = this.data.cartItems.reduce((sum, item) => sum + item.price * item.quantity, 0)
     if (total < this.data.store.minimumOrder) return wx.showToast({ title: `还差${money(this.data.store.minimumOrder - total)}元起送`, icon: 'none' })

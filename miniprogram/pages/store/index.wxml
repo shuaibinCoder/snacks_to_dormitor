@@ -17,6 +17,10 @@
       <view class="category {{activeCategory === item ? 'active' : ''}}" wx:for="{{categories}}" wx:key="*this" data-category="{{item}}" bindtap="selectCategory">{{item}}</view>
     </scroll-view>
     <scroll-view class="products" scroll-y enhanced show-scrollbar="{{false}}">
+      <view wx:if="{{deliveryManaged}}" class="store-delivery-scope">
+        <view wx:if="{{store.deliveryScope.ready}}"><text class="store-delivery-title">仅配送</text> {{store.deliveryScope.campusLabel}} · {{deliveryBuildings}}<view wx:if="{{store.deliveryScope.pickupPoint}}" class="store-delivery-sub">可自取：{{store.deliveryScope.baseBuildingName}} · {{store.deliveryScope.pickupPoint}}</view></view>
+        <view wx:else>店铺暂未配置配送范围，暂不能下单</view>
+      </view>
       <view wx:if="{{reorderMessage}}" class="reorder-card">
         <view>{{reorderMessage}}</view>
         <view wx:for="{{reorderIssues}}" wx:key="*this" class="reorder-issue">{{item}}</view>
@@ -48,7 +52,7 @@
   <view class="cart-bar" bindtap="goCheckout">
     <view class="cart-icon">🛍️<text wx:if="{{cartCount}}" class="cart-count">{{cartCount}}</text></view>
     <view class="cart-price"><text class="cart-price-main">¥{{cartTotal}}</text><text class="cart-hint">到货后线下付款</text></view>
-    <view class="checkout-btn {{!cartCount || !store.isOpen ? 'disabled-checkout' : ''}}">{{store.isOpen ? (cartCount ? '去结算' : '选点想吃的') : '店铺已打烊'}}</view>
+    <view class="checkout-btn {{!cartCount || !store.isOpen || (deliveryManaged && !store.deliveryScope.ready) ? 'disabled-checkout' : ''}}">{{!store.isOpen ? '店铺已打烊' : (deliveryManaged && !store.deliveryScope.ready ? '暂不可下单' : (cartCount ? '去结算' : '选点想吃的'))}}</view>
   </view>
 </view>
 <view wx:else class="empty">
