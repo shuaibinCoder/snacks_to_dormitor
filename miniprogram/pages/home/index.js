@@ -1,18 +1,21 @@
 const api = require('../../utils/api')
 const backend = require('../../utils/backend')
 const location = require('../../utils/campus-location')
-const { ALL_CAMPUSES, campusOptions, validPoint, nearbyCampuses, NEARBY_CAMPUS_RADIUS_KM } = require('../../utils/campus')
+const { ALL_CAMPUSES, campusOptions, validPoint, distanceKm, nearbyCampuses, NEARBY_CAMPUS_RADIUS_KM, CAMPUS_DEPARTURE_KM } = require('../../utils/campus')
 const { decorateStore } = require('../../utils/format')
 const { refreshUnreadBadge } = require('../../utils/notifications')
 
-// 短时间复用匹配的校区 ID，返回首页不必反复定位。用户坐标只在本次计算中使用。
+// 候选会过期，用户手选的浏览校区不会。回访检查只在冷启动或离开较久后尝试。
 const NEARBY_MATCH_TTL_MS = 10 * 60 * 1000
+const AWAY_FOR_AUTO_CHECK_MS = 30 * 60 * 1000
+const AUTO_CHECK_KEY = 'snacks_home_campus_auto_check'
 
 Page({
   data: {
     query: '', stores: [], loading: true, searched: false, loadError: false,
     campusId: '', campusLabel: '选择校区', campusChoices: [], campusMenuOpen: false,
-    showNearby: false, locating: false, nearbyChecked: false, nearbyRadiusKm: NEARBY_CAMPUS_RADIUS_KM
+    showNearby: false, locating: false, nearbyChecked: false, nearbyRadiusKm: NEARBY_CAMPUS_RADIUS_KM,
+    autoCheckEnabled: false, offerAutoCheck: false, missingLastCampus: false, suggestCampusSwitch: false
   },
 
   onLoad(options = {}) {
@@ -22,14 +25,20 @@ Page({
   },
 
   onShow() {
+    const returningAfterLongAway = this._hiddenAt != null && Date.now() - this._hiddenAt >= AWAY_FOR_AUTO_CHECK_MS
+    this._autoCheckOnRefresh = !this._hasShown || returningAfterLongAway
+    this._hasShown = true
     this._hidden = false
+    this._hiddenAt = null
     this.expireNearbyMatch()
-    this.refreshHome()
     refreshUnreadBadge()
+    return this.refreshHome()
   },
 
   onHide() {
     this._hidden = true
+    this._hiddenAt = Date.now()
+    if (this._autoChecking) this.invalidateNearbyRequest()
     this.closeCampusMenu()
   },
 
@@ -47,7 +56,7 @@ Page({
   async refreshHome() {
     const sequence = this._campusSequence = (this._campusSequence || 0) + 1
     try {
-      // 兼容旧后端。已启用的附近模式遇到临时错误时，不退回全部校区。
+      // 旧后端兼容；临时失败不更改已知的浏览模式。
       const discovery = await api.request('getCampusDiscovery').catch(async () => ({
         campuses: await api.request('listCampuses'), nearbyEnabled: this.data.showNearby
       }))
@@ -62,13 +71,15 @@ Page({
       this.syncCampusChoices(showNearby)
     } catch (error) {
       if (sequence !== this._campusSequence) return
-      this._campuses = []
-      this.clearNearbyMatch()
-      this.invalidateNearbyRequest()
-      this.setData({ locating: false })
+      // 网络异常不等于管理员下线了校区；保留之前成功加载的校区数据。
       this.syncCampusChoices()
     }
-    await this.loadStores()
+    const loadingStores = this.loadStores()
+    if (this._autoCheckOnRefresh && !this._hidden) {
+      this._autoCheckOnRefresh = false
+      this.checkNearbyOnReturn()
+    }
+    await loadingStores
   },
 
   syncCampusChoices(showNearby = this.data.showNearby) {
@@ -79,13 +90,22 @@ Page({
     const choices = showNearby ? (match ? match.ids.map(id => byId.get(id)).filter(validPoint) : []) : campuses
     const remembered = wx.getStorageSync(backend.cacheKey('snacks_home_campus'))
     const saved = remembered && typeof remembered.campusId === 'string' ? remembered.campusId : null
-    const current = !showNearby && saved === null && choices.length === 1 ? choices[0] : choices.find(item => item._id === saved)
-    const defaultLabel = showNearby ? (choices.length ? '选择附近校区' : '定位找校区') : ALL_CAMPUSES.label
+    const current = byId.get(saved) || (!showNearby && saved === null && choices.length === 1 ? choices[0] : null)
+    const missingLastCampus = Boolean(this._campuses && saved && !current)
+    const autoCheckEnabled = wx.getStorageSync(backend.cacheKey(AUTO_CHECK_KEY)) === true
+    const suggestCampusSwitch = Boolean(autoCheckEnabled && current && match && match.departedCampusId === current._id &&
+      choices.some(item => item._id !== current._id))
+    const defaultLabel = missingLastCampus ? '选择校区' : showNearby ? (choices.length ? '选择附近校区' : '定位找校区') : ALL_CAMPUSES.label
     this.setData({ showNearby, nearbyChecked: !!match, campusChoices: showNearby ? choices : [ALL_CAMPUSES, ...choices],
-      campusId: current ? current._id : '', campusLabel: current ? current.label : defaultLabel })
+      campusId: current ? current._id : '', campusLabel: current ? current.label : defaultLabel,
+      autoCheckEnabled, offerAutoCheck: showNearby && (autoCheckEnabled || (location.available() && Boolean(current || match))),
+      missingLastCampus, suggestCampusSwitch })
   },
 
-  invalidateNearbyRequest() { this._locationSequence = (this._locationSequence || 0) + 1 },
+  invalidateNearbyRequest() {
+    this._locationSequence = (this._locationSequence || 0) + 1
+    this._autoChecking = false
+  },
 
   clearNearbyMatch() {
     if (this._nearbyTimer != null) clearTimeout(this._nearbyTimer)
@@ -94,24 +114,73 @@ Page({
   },
 
   expireNearbyMatch() {
-    if (!this.data.showNearby || !this._nearbyMatch || Date.now() < this._nearbyMatch.expiresAt) return false
+    if (!this._nearbyMatch || Date.now() < this._nearbyMatch.expiresAt) return
     this.clearNearbyMatch()
     this.syncCampusChoices()
-    // 到期不自动定位，也不把浏览列表回退为全站；已提交的搜店结果不受影响。
-    if (!this.data.searched) this.clearBrowseResults()
-    return true
   },
 
-  clearBrowseResults() {
-    this._storeSequence = (this._storeSequence || 0) + 1
-    this.setData({ stores: [], loading: false, loadError: false, searched: false })
+  showCampusMenu() {
+    this.expireNearbyMatch()
+    this.setData({ campusMenuOpen: true })
+  },
+
+  dismissCampusSuggestion() {
+    if (this._nearbyMatch) this._nearbyMatch.departedCampusId = ''
+    this.setData({ suggestCampusSwitch: false })
+  },
+
+  setAutoCheck(event) {
+    if (!this.data.showNearby || !this.data.offerAutoCheck) return
+    const enabled = event.detail.value === true
+    wx.setStorageSync(backend.cacheKey(AUTO_CHECK_KEY), enabled)
+    if (!enabled) {
+      if (this._autoChecking) this.invalidateNearbyRequest()
+      this.dismissCampusSuggestion()
+    }
+    this.syncCampusChoices()
+  },
+
+  async checkNearbyOnReturn() {
+    if (!this.data.showNearby || !this.data.autoCheckEnabled || !this.data.campusId ||
+        !location.available() || this.data.locating || this._hidden || this._autoChecking) return
+    if (this._lastLocationAt != null && Date.now() - this._lastLocationAt < AWAY_FOR_AUTO_CHECK_MS) return
+    const campusId = this.data.campusId
+    if (!(this._campuses || []).some(item => item._id === campusId && validPoint(item))) return
+    this.invalidateNearbyRequest()
+    const sequence = this._locationSequence
+    this._autoChecking = true
+    const isCurrent = () => sequence === this._locationSequence && !this._hidden && this.data.showNearby &&
+      this.data.autoCheckEnabled && campusId === this.data.campusId
+    try {
+      if (!(await location.canCheckSilently()) || !isCurrent()) return
+      this._lastLocationAt = Date.now()
+      const point = await location.getPoint()
+      if (isCurrent() && validPoint(point)) this.applyNearbyMatch(point, campusId)
+    } catch (error) {
+      // 自动检查失败时不弹窗、不改变浏览校区。
+    } finally {
+      if (sequence === this._locationSequence) this._autoChecking = false
+    }
+  },
+
+  applyNearbyMatch(point, checkedCampusId) {
+    const campuses = this._campuses || []
+    const choices = nearbyCampuses(point, campuses)
+    const checkedCampus = campuses.find(item => item._id === checkedCampusId)
+    const departed = validPoint(checkedCampus) && distanceKm(point, checkedCampus) > CAMPUS_DEPARTURE_KM &&
+      choices.some(item => item._id !== checkedCampusId)
+    this.clearNearbyMatch()
+    this._nearbyMatch = { ids: choices.map(item => item._id), expiresAt: Date.now() + NEARBY_MATCH_TTL_MS,
+      departedCampusId: departed ? checkedCampusId : '' }
+    this._nearbyTimer = setTimeout(() => this.expireNearbyMatch(), NEARBY_MATCH_TTL_MS)
+    this.syncCampusChoices()
   },
 
   async loadStores() {
     const sequence = this._storeSequence = (this._storeSequence || 0) + 1
     const query = this.data.query.trim()
     const campusId = query ? '' : this.data.campusId
-    if (!query && this.data.showNearby && !campusId) {
+    if (!query && !campusId && (this.data.showNearby || this.data.missingLastCampus)) {
       this.setData({ stores: [], loading: false, loadError: false, searched: false })
       return
     }
@@ -142,8 +211,8 @@ Page({
   },
 
   toggleCampusMenu() {
-    this.expireNearbyMatch()
-    this.setData({ campusMenuOpen: !this.data.campusMenuOpen })
+    if (this.data.campusMenuOpen) this.closeCampusMenu()
+    else this.showCampusMenu()
   },
   closeCampusMenu() { if (this.data.campusMenuOpen) this.setData({ campusMenuOpen: false }) },
 
@@ -153,9 +222,13 @@ Page({
   },
 
   selectCampus(campus) {
-    if (this.expireNearbyMatch() || !campus || !this.data.campusChoices.some(item => item._id === campus._id)) return
+    this.expireNearbyMatch()
+    if (!campus || !this.data.campusChoices.some(item => item._id === campus._id)) return
+    if (this._autoChecking) this.invalidateNearbyRequest()
+    this.dismissCampusSuggestion()
     wx.setStorageSync(backend.cacheKey('snacks_home_campus'), { campusId: campus._id })
-    this.setData({ campusId: campus._id, campusLabel: campus.label, campusMenuOpen: false, query: '' })
+    this.syncCampusChoices()
+    this.setData({ campusMenuOpen: false, query: '' })
     return this.loadStores()
   },
 
@@ -166,23 +239,17 @@ Page({
     if (!(this._campuses || []).some(validPoint)) return wx.showToast({ title: '暂无可推荐的校区，可直接搜店', icon: 'none' })
     this.invalidateNearbyRequest()
     const sequence = this._locationSequence
-    this.clearNearbyMatch()
-    this.syncCampusChoices()
+    this._lastLocationAt = Date.now()
     this.setData({ locating: true })
-    if (!this.data.searched) this.clearBrowseResults()
     try {
       const point = await location.getPoint()
       if (sequence !== this._locationSequence || !this.data.showNearby) return
       if (!validPoint(point)) throw new Error('无有效位置')
-      const choices = nearbyCampuses(point, this._campuses || [])
-      this._nearbyMatch = { ids: choices.map(item => item._id), expiresAt: Date.now() + NEARBY_MATCH_TTL_MS }
-      this._nearbyTimer = setTimeout(() => this.expireNearbyMatch(), NEARBY_MATCH_TTL_MS)
-      this.syncCampusChoices()
-      if (!this._hidden) this.setData({ campusMenuOpen: true })
-      if (!this.data.searched && this.data.campusId) await this.loadStores()
+      this.applyNearbyMatch(point)
+      if (!this._hidden) this.showCampusMenu()
     } catch (error) {
       if (sequence === this._locationSequence && !this._hidden) {
-        wx.showToast({ title: '暂未获取定位，可直接搜店名', icon: 'none' })
+        wx.showToast({ title: '暂未获取定位，可继续逛店或搜店', icon: 'none' })
       }
     } finally {
       if (sequence === this._locationSequence) this.setData({ locating: false })
