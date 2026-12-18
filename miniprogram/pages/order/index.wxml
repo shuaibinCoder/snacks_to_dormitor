@@ -50,7 +50,7 @@
 </view>
 <view wx:else class="empty">
   <view>{{loading ? '正在加载订单…' : loadError || '订单加载失败'}}</view>
-  <view wx:if="{{!loading}}" class="go-shop" bindtap="retryLoad">点击重试</view>
+  <view wx:if="{{!loading && !linkError}}" class="go-shop" bindtap="retryLoad">点击重试</view>
 </view>
 
 <view wx:if="{{order && action && !deadlineReached}}" class="fixed-bottom action-bottom">

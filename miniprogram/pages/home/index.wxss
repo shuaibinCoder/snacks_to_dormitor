@@ -79,14 +79,6 @@ page { background: #f8f7f4; }
 .store-campus { color:#8a4a2a; font-size:22rpx; margin-top:9rpx; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
 
 .campus-browsing-note { padding:4rpx 12rpx 12rpx; color:#786c62; font-size:22rpx; overflow-wrap:anywhere; }
-.campus-auto-check { display:flex; align-items:center; gap:12rpx; border-top:1rpx solid #f1e6dd; margin-top:14rpx; padding:14rpx 8rpx 0 12rpx; }
-.campus-auto-copy { flex:1; min-width:0; }
-.campus-auto-title { margin-bottom:4rpx; font-size:25rpx; color:#382920; font-weight:700; }
-.campus-auto-check switch { flex:none; transform:scale(.76); transform-origin:right center; margin-left:-12rpx; }
-.campus-revisit-notice { position:relative; display:flex; align-items:center; gap:12rpx; padding:12rpx 16rpx; margin:-16rpx 0 24rpx; border:1rpx solid #f1d7be; border-radius:16rpx; background:#fff8ef; font-size:24rpx; }
-.campus-revisit-copy { flex:1; min-width:0; overflow-wrap:anywhere; color:#705143; }
-.campus-revisit-action { flex:none; padding:8rpx 0; color:#923c1a; font-weight:700; }
-.campus-revisit-dismiss { flex:none; padding:4rpx 12rpx; color:#705143; font-size:34rpx; line-height:1; }
 .nearby-stores { padding:22rpx 26rpx; margin-bottom:22rpx; }
 .nearby-stores-title { font-size:30rpx; font-weight:800; color:#34271e; }
 .nearby-stores-note { font-size:23rpx; line-height:1.5; color:#74675d; margin-top:6rpx; }

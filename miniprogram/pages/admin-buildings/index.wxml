@@ -1,5 +1,6 @@
 <view class="page">
-  <view wx:if="{{loading}}" class="empty">正在加载楼栋目录…</view>
+  <view wx:if="{{linkError}}" class="empty">{{linkError}}</view>
+  <view wx:elif="{{loading}}" class="empty">正在加载楼栋目录…</view>
   <view wx:elif="{{error}}" class="empty" bindtap="loadData">{{error}}<view class="building-sub">点击重试</view></view>
   <block wx:else>
     <view class="card building-form">

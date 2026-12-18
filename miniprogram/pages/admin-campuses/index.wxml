@@ -12,11 +12,11 @@
       </view>
       <view wx:if="{{!nearbySettingsLoaded}}" class="nearby-status nearby-status-warning" bindtap="loadData">无法读取运营开关，请确认 Java 服务和数据库升级后点击重试。</view>
       <block wx:else>
-        <view class="nearby-status" wx:if="{{!locationIncluded}}">当前小程序未打包定位能力。打开开关后，首页左上角的校区下拉会显示入口，点击提示「附近校区定位暂未开通」。微信权限通过并上传新版后才能定位。</view>
+        <view class="nearby-status" wx:if="{{!locationIncluded}}">当前小程序未打包定位能力，学生只能搜店或通过分享进店。微信权限通过并上传新版后才能定位。</view>
         <view class="nearby-status" wx:elif="{{!locationApiAvailable}}">当前设备的微信不支持定位接口；开关仍可保存。</view>
         <view class="nearby-status" wx:elif="{{!nearbyReadyCount}}">暂无可推荐校区。请填写公开中心点，并确认该校区有上线店铺。</view>
         <view class="nearby-status" wx:else>当前版本包含定位能力，实际调用还需微信接口权限和用户授权。</view>
-        <view class="campus-hint">可推荐校区：{{nearbyReadyCount}} 个（有上线店铺且已填坐标）。开启后，附近校区候选按 3 公里筛选；首页仍恢复用户上次选的有效校区。关闭后恢复手动选择，搜店不受影响。</view>
+        <view class="campus-hint">可推荐校区：{{nearbyReadyCount}} 个（有上线店铺且已填坐标）。开启后只允许浏览当前 3 公里内的校区，上次校区仍在范围内才恢复。关闭后不能按校区浏览，搜店和分享进店不受影响。</view>
       </block>
     </view>
     <view class="card campus-form">
@@ -38,7 +38,7 @@
         <view class="campus-coordinate-title">怎么填经纬度？</view>
         <view>手动填写时，在地图坐标拾取工具中搜索「学校名 + 校区名」，点选该校区的公共中心点（如主教学区），用 GCJ-02 坐标。</view>
         <view class="campus-coordinate-example">例如：纬度（lat）30.123456，经度（lng）120.123456。只填数字，不要填反。</view>
-        <view>两个字段一起填，或一起留空。留空仍可手动选校区，但不参与附近推荐。</view>
+        <view>两个字段一起填，或一起留空。留空的校区不可按位置浏览，仍可按店名搜索。</view>
       </view>
       <view class="campus-buttons">
         <button wx:if="{{form._id}}" class="secondary-btn" disabled="{{saving || pickingMap}}" bindtap="resetForm">取消编辑</button>
@@ -47,7 +47,7 @@
     </view>
     <view class="section-title campus-list-title">已录入校区</view>
     <view wx:for="{{campuses}}" wx:key="_id" class="card campus-item" data-id="{{item._id}}" bindtap="editCampus">
-      <view>{{item.label}}<view class="campus-hint">{{item.latitude != null ? '已配置中心点' : '仅支持手动选择'}}</view></view><view class="campus-row-actions"><text class="campus-edit" data-id="{{item._id}}" catchtap="manageBuildings">楼栋管理</text><text class="campus-edit">编辑 ›</text></view>
+      <view>{{item.label}}<view class="campus-hint">{{item.latitude != null ? '已配置中心点' : '未设置中心点 · 不可按位置浏览'}}</view></view><view class="campus-row-actions"><text class="campus-edit" data-id="{{item._id}}" catchtap="manageBuildings">楼栋管理</text><text class="campus-edit">编辑 ›</text></view>
     </view>
     <view wx:if="{{!campuses.length}}" class="empty">暂无校区，请先新增</view>
   </block>

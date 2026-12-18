@@ -16,7 +16,7 @@ function fixture({ request = async () => ({}), supportsNickname = true, storage 
   let service = 'java-a'
   const cacheKey = name => `${service}:${name}`
   const config = { useCloud: true, backendProvider: 'cloudrun', cloudRun: { env: 'test', service } }
-  const backend = { settings: () => config, cacheKey, provider: () => config.backendProvider, ready: async () => {}, label: () => '云托管 · Java', errorDetail: error => error.message }
+  const backend = { recordLinkError: () => '', settings: () => config, cacheKey, provider: () => config.backendProvider, ready: async () => {}, label: () => '云托管 · Java', errorDetail: error => error.message }
   const wx = {
     canIUse: key => { assert.equal(key, 'input.type.nickname'); return supportsNickname },
     getStorageSync: key => clone(storage.get(key)), setStorageSync: (key, value) => storage.set(key, clone(value)),

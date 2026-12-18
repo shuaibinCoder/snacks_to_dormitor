@@ -19,8 +19,12 @@ const descriptions = {
 
 Page({
   data: { orderId: '', order: null, merchantMode: false, action: null, created: false, countdown: '',
-    deadlineReached: false, updating: false, loading: true, loadError: '', photoLoading: false },
-  onLoad(options) { this.setData({ orderId: options.id, merchantMode: options.mode === 'merchant', created: options.created === '1' }) },
+    deadlineReached: false, updating: false, loading: true, loadError: '', linkError: '', photoLoading: false },
+  onLoad(options = {}) {
+    const linkError = backend.recordLinkError(options)
+    if (linkError) { this.setData({ linkError, loadError: linkError, loading: false }); return }
+    this.setData({ orderId: options.id || '', merchantMode: options.mode === 'merchant', created: options.created === '1' })
+  },
   onShow() { this._visible = true; return this.loadOrder() },
   onHide() { this.stop() },
   onUnload() {
@@ -37,6 +41,7 @@ Page({
   onPullDownRefresh() { this.loadOrder().finally(() => wx.stopPullDownRefresh()) },
   retryLoad() { return this.loadOrder() },
   async loadOrder(quiet = false) {
+    if (this.data.linkError) return
     const session = this._session
     const current = () => this._visible && this._session === session
     if (!current()) return
@@ -101,7 +106,7 @@ Page({
     }
   },
   updateStatus(event) {
-    if (this.data.updating || this.data.deadlineReached || this._choosing) return
+    if (this.data.linkError || this.data.updating || this.data.deadlineReached || this._choosing) return
     const status = event.currentTarget.dataset.status
     if (status === 'DELIVERED' && this.data.merchantMode) {
       return this.confirmDelivery()
@@ -167,7 +172,7 @@ Page({
     } finally { if (!this._unloaded) this.setData({ photoLoading: false }) }
   },
   async doUpdate(status, rejectReason, photo) {
-    if (!this._visible || this.data.updating) return
+    if (!this._visible || this.data.linkError || this.data.updating) return
     const session = this._session
     const current = () => this._visible && this._session === session
     clearTimeout(this._refresh)

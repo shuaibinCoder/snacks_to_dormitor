@@ -97,46 +97,29 @@ function initLocalData() {
 
 function cloudEnabled() { return backend.provider() !== 'local' }
 
-/** 固定请求发起时的后端，等待初始化；本机切换检查期间禁止新的业务请求。 */
+/** 等待启动，并固定本次调用的 Java 服务配置；链接错误只由目标页面处理。 */
 async function request(action, data = {}, config = backend.settings()) {
-  if (config.backendSwitchState === 'checking') {
-    throw new Error('正在检查后端切换，请稍后再试')
-  }
   const scope = backend.namespace(config)
-  const generation = config.backendGeneration || 0
   const snapshot = { ...config, cloudRun: { ...(config.cloudRun || {}) } }
   const assertCurrent = () => {
-    if (scope !== backend.namespace(config) || generation !== (config.backendGeneration || 0)) {
-      throw new Error('后端已切换，请重新进入页面；原请求不会在新后端重试')
-    }
-    if (config.backendEntryError) {
-      throw new Error(config.backendEntryError)
-    }
+    if (scope !== backend.namespace(config)) throw new Error('后端配置已变化，请重新进入页面；原请求未重试')
   }
-  config.pendingBackendRequests = (config.pendingBackendRequests || 0) + 1
-  try {
-    if (snapshot.useCloud && snapshot.cloudReady) await snapshot.cloudReady
-    assertCurrent()
-    const result = await requestSnapshot(action, data, snapshot, assertCurrent)
-    assertCurrent()
-    return result
-  } finally {
-    config.pendingBackendRequests -= 1
-  }
+  if (snapshot.useCloud && snapshot.cloudReady) await snapshot.cloudReady
+  assertCurrent()
+  const result = await requestSnapshot(action, data, snapshot)
+  assertCurrent()
+  return result
 }
 
-async function requestSnapshot(action, data, config, assertCurrent) {
-  const provider = backend.provider(config)
-  if (config.backendEntryError) throw new Error(config.backendEntryError)
-  if (provider === 'local') return action === 'initCollections' ? true : localRequest(action, data)
+async function requestSnapshot(action, data, config) {
+  if (backend.provider(config) === 'local') return action === 'initCollections' ? true : localRequest(action, data)
   if (!wx.cloud) throw new Error('当前微信版本不支持云服务，请升级微信')
-  assertCurrent()
   let response
   const payload = { ...data, action }
   // 页面入参适配 Java 协议；商品上下架必须携带列表里的版本号。
-  if (provider === 'cloudrun' && action === 'listStores' && typeof payload.query === 'string') payload.keyword = payload.query
-  if (provider === 'cloudrun' && action === 'setStoreOpen' && !payload.store) payload.store = { id: payload.storeId, open: payload.isOpen }
-  if (provider === 'cloudrun' && action === 'toggleProduct' && !payload.product) {
+  if (action === 'listStores' && typeof payload.query === 'string') payload.keyword = payload.query
+  if (action === 'setStoreOpen' && !payload.store) payload.store = { id: payload.storeId, open: payload.isOpen }
+  if (action === 'toggleProduct' && !payload.product) {
     const { productId, status, version } = payload
     if (!Number.isSafeInteger(version) || version < 0) throw new Error('商品版本缺失，请刷新库存列表后重试')
     payload.product = { id: productId, status, version }
@@ -144,38 +127,27 @@ async function requestSnapshot(action, data, config, assertCurrent) {
     delete payload.status
     delete payload.version
   }
-  if (provider === 'cloudrun') {
-    const run = config.cloudRun || {}
-    if (!run.env || !run.service || !run.path || !run.path.startsWith('/')) throw new Error('请配置云托管环境 ID、服务名和接口路径')
-    if (typeof wx.cloud.callContainer !== 'function') throw new Error('当前微信版本不支持云托管，请升级微信')
-    try {
-      response = await wx.cloud.callContainer({ config: { env: run.env }, path: run.path, method: 'POST', header: { 'X-WX-SERVICE': run.service, 'content-type': 'application/json' }, data: payload })
-    } catch (error) {
-      console.error('云托管调用失败', { env: run.env, service: run.service, path: run.path, action, error })
-      const detail = String(error && (error.errMsg || error.message) || error || '')
-      const code = error && (error.errCode || error.code)
-      const wrapped = new Error(`云托管连接失败${code === undefined ? '' : `（${code}）`}${detail ? `：${detail}` : ''}；请求未自动重试`)
-      wrapped.code = code
-      throw wrapped
-    }
-  } else {
-    if (typeof wx.cloud.callFunction !== 'function') throw new Error('当前微信版本不支持云函数')
-    try {
-      response = await wx.cloud.callFunction({ name: 'snacksApi', config: { env: config.env || undefined }, data: payload })
-    } catch (error) {
-      console.error('云函数调用失败', { env: config.env, service: 'snacksApi', action, error })
-      throw new Error(error && String(error.errMsg).includes('FunctionName') ? '云函数 snacksApi 未部署或部署到了其他环境' : '云服务连接失败，请检查云环境与云函数部署')
-    }
+  const run = config.cloudRun || {}
+  if (!run.env || !run.service || !run.path || !run.path.startsWith('/')) throw new Error('请配置云托管环境 ID、服务名和接口路径')
+  if (typeof wx.cloud.callContainer !== 'function') throw new Error('当前微信版本不支持云托管，请升级微信')
+  try {
+    response = await wx.cloud.callContainer({ config: { env: run.env }, path: run.path, method: 'POST', header: { 'X-WX-SERVICE': run.service, 'content-type': 'application/json' }, data: payload })
+  } catch (error) {
+    console.error('云托管调用失败', { env: run.env, service: run.service, path: run.path, action, error })
+    const detail = String(error && (error.errMsg || error.message) || error || '')
+    const code = error && (error.errCode || error.code)
+    const wrapped = new Error(`云托管连接失败${code === undefined ? '' : `（${code}）`}${detail ? `：${detail}` : ''}；请求未自动重试`)
+    wrapped.code = code
+    throw wrapped
   }
-  let result = provider === 'cloudrun' ? response && response.data : response && response.result
-  const statusCode = provider === 'cloudrun' && response ? Number(response.statusCode) : 0
+  let result = response && response.data
+  const statusCode = response ? Number(response.statusCode) : 0
   const httpOk = statusCode >= 200 && statusCode < 300
   let malformed = false
   if (typeof result === 'string') {
     try { result = JSON.parse(result) } catch (error) { result = null; malformed = true }
   }
-  if (provider === 'cloudrun' && !httpOk) {
-    const run = config.cloudRun
+  if (!httpOk) {
     const message = result && result.success === false && typeof result.message === 'string' ? result.message : '云托管请求失败'
     // 网关的 HTML 错误页不是业务响应，保留 HTTP 状态，不记录响应正文或订单数据。
     console.error('云托管 HTTP 错误', { env: run.env, service: run.service, path: run.path, action, statusCode })
@@ -184,7 +156,7 @@ async function requestSnapshot(action, data, config, assertCurrent) {
     error.statusCode = statusCode || undefined
     throw error
   }
-  if (malformed || (provider === 'cloudrun' && (!result || typeof result.success !== 'boolean'))) {
+  if (malformed || !result || typeof result.success !== 'boolean') {
     throw new Error(`后端返回格式不正确${statusCode ? `（HTTP ${statusCode}）` : ''}`)
   }
   if (result && result.success === true) return result.data
@@ -195,83 +167,8 @@ async function requestSnapshot(action, data, config, assertCurrent) {
 
 /** 仅供 App 启动调用，不经过普通请求的初始化等待，避免 Promise 等待自身。 */
 function initializeBackend(config) {
-  const snapshot = { ...config, cloudRun: { ...(config.cloudRun || {}) }, backendEntryError: '' }
-  return requestSnapshot('initCollections', {}, snapshot, () => {})
-}
-
-/** 仅切换本次运行的后端；两边均验证超级管理员，不复制权限或业务数据。 */
-async function switchBackend(target, service, activate, config = backend.settings()) {
-  if (!config.useCloud || !['cloudfunction', 'cloudrun'].includes(target)) {
-    throw new Error('只支持在云开发和云托管之间切换')
-  }
-  if (config.backendSwitchState || config.pendingBackendRequests > 0) {
-    throw new Error('还有请求正在处理，请等待完成后再切换')
-  }
-  const run = { ...(config.cloudRun || {}) }
-  if (target === 'cloudrun') {
-    run.service = String(service || '').trim()
-    if (!run.env || !run.path || !run.path.startsWith('/')) {
-      throw new Error('请先配置云托管环境 ID 和接口路径')
-    }
-    if (!/^[a-zA-Z0-9][a-zA-Z0-9_-]*$/.test(run.service)) {
-      throw new Error('请填写服务列表中的服务名，不是域名、网址或端口')
-    }
-  }
-  if (target === backend.provider(config) && (target !== 'cloudrun' || run.service === config.cloudRun.service)) {
-    return false
-  }
-  if (typeof activate !== 'function') {
-    throw new Error('缺少页面重载处理，不能切换后端')
-  }
-  const previous = { ...config }
-  const source = { ...config, cloudRun: { ...(config.cloudRun || {}) }, pendingBackendRequests: 0 }
-  const candidate = {
-    ...source, backendProvider: target, cloudRun: run,
-    backendEntryError: '', cloudReady: Promise.resolve()
-  }
-  let committed = false
-  config.backendSwitchState = 'checking'
-  try {
-    const operator = await request('getMyIdentity', {}, source)
-    if (!operator || operator.platformRole !== 'SUPER_ADMIN' || !operator.openid) {
-      throw new Error('只有当前后端的超级管理员可以切换测试后端')
-    }
-    candidate.cloudReady = initializeBackend(candidate)
-    await candidate.cloudReady
-    const identity = await request('getMyIdentity', {}, candidate)
-    if (!identity || identity.platformRole !== 'SUPER_ADMIN' || identity.openid !== operator.openid) {
-      throw new Error('目标后端尚未给当前账号配置超级管理员权限，请先在目标库授权；本次未切换')
-    }
-    let notificationConfig = { enabled: false, templateId: '' }
-    try {
-      notificationConfig = await request('getNotificationConfig', {}, candidate)
-    } catch (error) {
-      // 通知可稍后配置，未初始化不能阻断其他业务的后端测试。
-      if (!error || error.message !== '通知模板尚未初始化') {
-        throw error
-      }
-    }
-    Object.assign(config, {
-      backendProvider: target, cloudRun: run, backendEntryError: '',
-      cloudReady: Promise.resolve(), backendGeneration: (previous.backendGeneration || 0) + 1,
-      backendSwitchState: 'activating'
-    })
-    committed = true
-    await activate(notificationConfig || { enabled: false, templateId: '' })
-    return true
-  } catch (error) {
-    if (committed) {
-      // 页面重载失败时恢复原配置，并使候选后端尚未返回的请求失效。
-      Object.assign(config, {
-        backendProvider: previous.backendProvider, cloudRun: previous.cloudRun,
-        backendEntryError: previous.backendEntryError, cloudReady: previous.cloudReady,
-        backendGeneration: config.backendGeneration + 1
-      })
-    }
-    throw error
-  } finally {
-    config.backendSwitchState = ''
-  }
+  const snapshot = { ...config, cloudRun: { ...(config.cloudRun || {}) } }
+  return requestSnapshot('initCollections', {}, snapshot)
 }
 
 function localRequest(action, data) {
@@ -579,4 +476,4 @@ function resetDemoData() {
   initLocalData()
 }
 
-module.exports = { request, initializeBackend, switchBackend, initLocalData, uploadProductImage, getProfile, saveProfile, resetDemoData, KEYS }
+module.exports = { request, initializeBackend, initLocalData, uploadProductImage, getProfile, saveProfile, resetDemoData, KEYS }

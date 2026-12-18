@@ -1,4 +1,5 @@
-<view wx:if="{{application}}" class="page detail-page">
+<view wx:if="{{linkError}}" class="empty">{{linkError}}</view>
+<view wx:elif="{{application}}" class="page detail-page">
   <view class="application-hero card">
     <view><view class="hero-eyebrow">MERCHANT APPLICATION</view><view class="hero-name">{{application.storeName}}</view><view class="hero-owner">{{application.ownerName}} · {{application.phone}}</view></view>
     <view class="status-badge tone-{{application.statusTone}}">{{application.statusText}}</view>

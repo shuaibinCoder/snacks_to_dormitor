@@ -3,26 +3,11 @@ const backend = require('./backend')
 const { formatTime } = require('./format')
 
 const CONFIG_CACHE_KEY = 'snacks_notification_config_cache_v2'
-const DEFAULT_NOTIFICATION_CONFIG = {
-  templateKey: 'SHARED_BUSINESS_NOTICE',
-  templateId: 'TcxphpfMCtsacjuJ5473DxiAt65tepqn6AGB3CFVcz0',
-  enabled: true,
-  keyLabel: '统一业务状态通知模板',
-  buyerOrderPushStage: 'DELIVERED',
-  buyerOrderPushStageLabel: '商品送达时通知'
-}
+const DISABLED_CONFIG = { enabled: false, templateId: '' }
 const configCache = new Map()
 
 function readCachedConfig() {
-  const key = backend.cacheKey(CONFIG_CACHE_KEY)
-  if (configCache.has(key)) return configCache.get(key)
-  const fallback = backend.provider() === 'cloudfunction' ? DEFAULT_NOTIFICATION_CONFIG : { enabled: false, templateId: '' }
-  let config = fallback
-  try {
-    // 云托管每次启动先取本环境配置，不使用旧模板兜底授权。
-    if (backend.provider() === 'cloudfunction') config = wx.getStorageSync(key) || fallback
-  } catch (error) { /* 缓存不可用时只采用当前通道默认值。 */ }
-  return config
+  return configCache.get(backend.cacheKey(CONFIG_CACHE_KEY)) || DISABLED_CONFIG
 }
 
 function updateNotificationConfigCache(config, key = backend.cacheKey(CONFIG_CACHE_KEY)) {
@@ -47,7 +32,7 @@ async function primeNotificationConfig(force = false) {
     return key === backend.cacheKey(CONFIG_CACHE_KEY) ? config : readCachedConfig()
   } catch (error) {
     console.warn('load notification config failed', error)
-    if (backend.provider() === 'cloudrun') updateNotificationConfigCache({ enabled: false, templateId: '' }, key)
+    updateNotificationConfigCache(DISABLED_CONFIG, key)
     return readCachedConfig()
   }
 }

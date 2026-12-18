@@ -9,15 +9,18 @@ const buildingPlaceholder = { _id: '', name: '请选择收货楼栋' }
 
 Page({
   data: { campusOptions: [campusPlaceholder], buildingOptions: [buildingPlaceholder], campusIndex: 0, buildingIndex: 0,
-    campusLoading: true, buildingLoading: false, campusError: '', buildingError: '', fatalError: '', error: '',
+    campusLoading: true, buildingLoading: false, campusError: '', buildingError: '', fatalError: '', linkError: '', error: '',
     addressLabel: '', importing: false, saving: false, contactName: '', phone: '', location: '' },
 
   onLoad(options = {}) {
+    const linkError = backend.recordLinkError(options)
+    if (linkError) { this.setData({ linkError, campusLoading: false }); return }
     this._id = options.addressId || ''
     this._legacyId = options.legacyAddressId || ''
     return this.openAddress()
   },
   async openAddress() {
+    if (this.data.linkError) return
     this.setData({ fatalError: '', campusLoading: true, importing: Boolean(this._legacyId) })
     try {
       if (backend.provider() !== 'cloudrun') throw new Error('当前后端不支持宿舍地址管理')

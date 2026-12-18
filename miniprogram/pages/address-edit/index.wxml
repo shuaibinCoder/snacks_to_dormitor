@@ -1,5 +1,6 @@
 <view class="page">
-  <view wx:if="{{fatalError}}" class="card address-form"><view class="address-error" bindtap="openAddress">{{fatalError}} · 点击重试 ›</view></view>
+  <view wx:if="{{linkError}}" class="empty">{{linkError}}</view>
+  <view wx:elif="{{fatalError}}" class="card address-form"><view class="address-error" bindtap="openAddress">{{fatalError}} · 点击重试 ›</view></view>
   <block wx:else>
     <view wx:if="{{importing}}" class="address-caption">检查旧地址并补齐联系人和手机号，确认后才会上传。</view>
     <view class="address-caption">填写宿舍交接点即可。地址用于配送，不会修改首页正在浏览的校区。</view>

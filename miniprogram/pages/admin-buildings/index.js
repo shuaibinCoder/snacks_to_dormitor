@@ -1,15 +1,19 @@
 const api = require('../../utils/api')
+const backend = require('../../utils/backend')
 
 Page({
-  data: { campusLabel: '', buildings: [], editingId: '', name: '', canManage: false, loading: true, saving: false, error: '' },
+  data: { campusLabel: '', buildings: [], editingId: '', name: '', canManage: false, loading: true, saving: false, error: '', linkError: '' },
 
-  onLoad(options) {
+  onLoad(options = {}) {
+    const linkError = backend.recordLinkError(options)
+    if (linkError) { this.setData({ linkError, loading: false }); return }
     this._campusId = options.id || ''
     return this.loadData()
   },
   onPullDownRefresh() { this.loadData().finally(() => wx.stopPullDownRefresh()) },
 
   async loadData() {
+    if (this.data.linkError) return
     this.setData({ loading: true, error: '' })
     try {
       const identity = await api.request('getMyIdentity')

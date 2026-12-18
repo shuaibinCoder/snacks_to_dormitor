@@ -1,13 +1,20 @@
 const api = require('../../utils/api')
+const backend = require('../../utils/backend')
 const { decorateApplication, PLATFORM_ROLE_NAMES } = require('../../utils/roles')
 const { CHOOSE_CAMPUS, campusOptions, pickerCampus } = require('../../utils/campus')
 const { formatTime, money } = require('../../utils/format')
 
 Page({
-  data: { applicationId: '', application: null, campusChoices: [CHOOSE_CAMPUS], campusLabel: '', legacyCampusIndex: 0, legacyCampusId: '', payments: [], identity: null, canApprove: false, feeAmountYuan: '0.00', paymentInstruction: '请按电话沟通方式完成线下付款，付款后联系平台确认。', processing: false },
-  onLoad(options) { this.setData({ applicationId: options.id }); this.loadData() },
+  data: { applicationId: '', application: null, campusChoices: [CHOOSE_CAMPUS], campusLabel: '', legacyCampusIndex: 0, legacyCampusId: '', payments: [], identity: null, canApprove: false, feeAmountYuan: '0.00', paymentInstruction: '请按电话沟通方式完成线下付款，付款后联系平台确认。', processing: false, linkError: '' },
+  onLoad(options = {}) {
+    const linkError = backend.recordLinkError(options)
+    if (linkError) { this.setData({ linkError }); return }
+    this.setData({ applicationId: options.id || '' })
+    return this.loadData()
+  },
   onPullDownRefresh() { this.loadData().finally(() => wx.stopPullDownRefresh()) },
   async loadData() {
+    if (this.data.linkError) return
     try {
       const [detail, identity, directory] = await Promise.all([
         api.request('getMerchantApplicationDetail', { applicationId: this.data.applicationId }),
@@ -31,7 +38,7 @@ Page({
   onField(event) { this.setData({ [event.currentTarget.dataset.field]: event.detail.value }) },
   callApplicant() { wx.makePhoneCall({ phoneNumber: this.data.application.phone }) },
   async action(action, payload = {}) {
-    if (this.data.processing) return
+    if (this.data.linkError || this.data.processing) return
     this.setData({ processing: true }); wx.showLoading({ title: '处理中' })
     try { await api.request(action, { applicationId: this.data.applicationId, ...payload }); await this.loadData(); wx.showToast({ title: '操作成功' }) }
     catch (error) { wx.showToast({ title: error.message || '操作失败', icon: 'none' }) }

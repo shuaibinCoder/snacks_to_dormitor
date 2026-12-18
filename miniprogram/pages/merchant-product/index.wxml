@@ -1,4 +1,5 @@
-<view class="page product-edit-page">
+<view wx:if="{{linkError}}" class="empty">{{linkError}}</view>
+<view wx:else class="page product-edit-page">
   <view class="preview-product card"><image wx:if="{{image}}" class="preview-image preview-photo" src="{{image}}" mode="aspectFill"></image><view wx:else class="preview-image">{{emoji}}</view><view><view class="preview-name">{{name || '商品名称'}}</view><view class="preview-meta">{{category}} · 库存 {{stock || 0}}</view><view class="preview-price">¥{{priceYuan || '0.00'}}</view></view></view>
   <view class="upload-row card" bindtap="chooseImage"><view class="upload-icon">📷</view><view><view class="upload-title">{{image ? '更换商品图片' : '上传商品图片'}}</view><view class="upload-desc">{{uploading ? '正在保存图片…' : '建议使用清晰的正方形实拍图'}}</view></view><text class="upload-arrow">›</text></view>
   <view class="section-label">或者选择商品图标</view>
@@ -12,4 +13,4 @@
   </view>
   <view class="stock-tip">库存会在同学提交订单时扣减，订单取消或被拒绝后自动恢复。</view>
 </view>
-<view class="fixed-bottom"><view class="primary-btn" bindtap="save">{{saving ? '保存中…' : '保存商品'}}</view></view>
+<view wx:if="{{!linkError}}" class="fixed-bottom"><view class="primary-btn" bindtap="save">{{saving ? '保存中…' : '保存商品'}}</view></view>

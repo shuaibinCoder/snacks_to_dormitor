@@ -1,239 +1,208 @@
 const api = require('../../utils/api')
 const backend = require('../../utils/backend')
-const location = require('../../utils/campus-location')
-const { ALL_CAMPUSES, campusOptions, validPoint, NEARBY_CAMPUS_RADIUS_KM } = require('../../utils/campus')
-const { matchCampusIds, queryAvailableStores } = require('../../utils/nearby-visit')
+const { campusOptions, NEARBY_CAMPUS_RADIUS_KM } = require('../../utils/campus')
+const { startNearbyVisit } = require('../../utils/nearby-visit')
 const { decorateStore } = require('../../utils/format')
 const { refreshUnreadBadge } = require('../../utils/notifications')
 
-// 附近结果会过期，用户手选的浏览校区不会。
+// 定位资格只在内存里保留；本机记住的校区只是偏好，不是下次逛店的凭证。
 const NEARBY_MATCH_TTL_MS = 10 * 60 * 1000
+const STATUS_TEXT = {
+  checking: '正在确认附近校区…',
+  ready: '只显示当前位置 3 公里内有上线店铺的校区。',
+  off: '平台未开启附近校区浏览，请直接搜索店名。',
+  unavailable: '当前版本无法使用模糊定位，请直接搜索店名。',
+  permission: '请先授权模糊定位，再选择附近校区。也可以直接搜店。',
+  empty: '附近 3 公里内没有可选校区，可以直接搜索店名。',
+  'no-directory': '暂没有可定位浏览的校区，可以直接搜索店名。',
+  'directory-error': '暂时无法确认校区，请重试或直接搜店。',
+  'location-error': '暂未取得定位。若已拒绝授权，请在右上角设置中开启，或直接搜店。',
+  expired: '位置已过期，请重新确认附近校区，或直接搜店。'
+}
+const RETRY_STATES = ['permission', 'empty', 'location-error', 'directory-error', 'expired']
 
 Page({
   data: {
-    forwardingStore: false, query: '', stores: [], loading: true, searched: false, loadError: false,
-    campusId: '', campusLabel: '选择校区', campusChoices: [], campusMenuOpen: false,
-    showNearby: false, locating: false, nearbyChecked: false, nearbyRadiusKm: NEARBY_CAMPUS_RADIUS_KM,
-    nearbyState: '', nearbyStores: [], missingLastCampus: false, suggestCampusSwitch: false
+    forwardingStore: false, query: '', stores: [], loading: false, searched: false, loadError: false,
+    campusId: '', campusLabel: '选择附近校区', campusChoices: [], campusMenuOpen: false,
+    campusState: 'checking', campusStatusText: STATUS_TEXT.checking, canLocate: false, nearbyRadiusKm: NEARBY_CAMPUS_RADIUS_KM,
+    nearbyState: '', nearbyStores: [], missingLastCampus: false
   },
 
   onLoad(options = {}) {
-    if (options.storeId) {
-      this.setData({ forwardingStore: true })
-      wx.navigateTo({ url: `/pages/store/index?id=${encodeURIComponent(options.storeId)}`,
-        fail: () => this.setData({ forwardingStore: false }) })
-    }
+    if (!options.storeId) return
+    const linkError = backend.recordLinkError(options)
+    if (linkError) { wx.showToast({ title: linkError, icon: 'none' }); return }
+    this.setData({ forwardingStore: true })
+    wx.navigateTo({ url: `/pages/store/index?id=${encodeURIComponent(options.storeId)}`,
+      fail: () => this.setData({ forwardingStore: false }) })
   },
 
   onShow() {
     if (this.data.forwardingStore && this._hidden) this.setData({ forwardingStore: false })
     this._hidden = false
-    this.expireNearbyMatch()
     refreshUnreadBadge()
-    return this.refreshHome()
+    const visit = this.app()?.nearbyVisit
+    return this.refreshHome(visit && (visit.checkedAt == null || Date.now() - visit.checkedAt < NEARBY_MATCH_TTL_MS)
+      ? visit : this.newVisit())
   },
 
   onHide() {
     this._hidden = true
     this.closeCampusMenu()
+    this._campusSequence = (this._campusSequence || 0) + 1
+    this.clearCampusMatch('checking')
   },
 
   onUnload() {
+    this._hidden = true
     this._campusSequence = (this._campusSequence || 0) + 1
     this._storeSequence = (this._storeSequence || 0) + 1
-    this.invalidateNearbyRequest()
-    this.clearNearbyMatch()
+    this._ownVisit?.stop()
+    clearTimeout(this._nearbyTimer)
   },
 
   onPullDownRefresh() {
-    const visit = typeof getApp === 'function' ? getApp()?.refreshNearbyVisit?.() : null
-    this.refreshHome(visit).finally(() => wx.stopPullDownRefresh())
+    const visit = this.newVisit()
+    const search = this._searchQuery ? this.loadStores() : null
+    return Promise.all([this.refreshHome(visit), search]).finally(() => wx.stopPullDownRefresh())
   },
 
-  async refreshHome(visit = typeof getApp === 'function' ? getApp()?.nearbyVisit : null) {
+  app() { return typeof getApp === 'function' ? getApp() : null },
+
+  newVisit(options) {
+    const app = this.app()
+    if (app?.refreshNearbyVisit) return app.refreshNearbyVisit(options)
+    this._ownVisit?.stop()
+    this._ownVisit = startNearbyVisit(backend.settings(), options)
+    return this._ownVisit
+  },
+
+  async refreshHome(visit = this.newVisit()) {
     const sequence = this._campusSequence = (this._campusSequence || 0) + 1
-    if (visit && this._appliedVisit !== visit && this.data.showNearby && !this.data.locating) {
-      this.setData({ nearbyState: 'checking', nearbyStores: [] })
+    const current = () => !this._hidden && this._campusSequence === sequence
+    this.clearCampusMatch('checking')
+
+    const match = await visit.campuses
+    if (!current()) return
+    if (match?.state !== 'ready') {
+      this.clearCampusMatch(match?.state || 'location-error')
+      return
     }
-    try {
-      // 旧后端兼容；临时失败不更改已知的浏览模式。
-      const discovery = await (visit ? visit.discovery : api.request('getCampusDiscovery').catch(() => null)) || {
-        campuses: await api.request('listCampuses'), nearbyEnabled: this.data.showNearby
-      }
-      if (sequence !== this._campusSequence) return
-      this._campuses = campusOptions(discovery.campuses)
-      const showNearby = discovery.nearbyEnabled === true
-      if (!showNearby && this.data.showNearby) {
-        this.invalidateNearbyRequest()
-        this.clearNearbyMatch()
-        this.setData({ locating: false, nearbyState: '', nearbyStores: [] })
-      }
-      this.syncCampusChoices(showNearby)
-    } catch (error) {
-      if (sequence !== this._campusSequence) return
-      // 网络异常不等于管理员下线了校区；保留之前成功加载的校区数据。
-      this.syncCampusChoices()
-    }
-    const loadingStores = this.loadStores()
-    if (this.data.showNearby && visit && this._appliedVisit !== visit && !this.data.locating) {
-      this.setData({ nearbyState: 'checking', nearbyStores: [] })
-      const locationSequence = this._locationSequence
-      visit.result.then(result => {
-        if (!result || sequence !== this._campusSequence || this._hidden || !this.data.showNearby ||
-            this.data.locating || locationSequence !== this._locationSequence) return
-        this._appliedVisit = visit
-        this.showNearbyResult(result)
-      })
-    }
-    await loadingStores
+    const remaining = match.checkedAt + NEARBY_MATCH_TTL_MS - Date.now()
+    if (remaining <= 0) { this.clearCampusMatch('expired'); return }
+
+    const choices = campusOptions(match.choices)
+    this._campusMatch = { expiresAt: match.checkedAt + NEARBY_MATCH_TTL_MS, choices }
+    this._nearbyTimer = setTimeout(() => this.expireCampusMatch(), remaining)
+    this.setData({ campusChoices: choices, ...this.campusState('ready'), nearbyState: 'checking' })
+    this.restoreCampusChoice()
+
+    visit.recommendations.then(result => {
+      if (!result || !current() || !this.campusMatchIsFresh()) return
+      const names = new Map(this._campusMatch.choices.map(campus => [campus._id, campus.label]))
+      const nearbyStores = result.stores.filter(store => names.has(store.campusId)).slice(0, 4)
+        .map(store => ({ ...store, campusLabel: names.get(store.campusId) }))
+      this.setData({ nearbyState: result.state, nearbyStores })
+    })
+    if (!this._searchQuery) return this.loadStores()
   },
 
-  syncCampusChoices(showNearby = this.data.showNearby) {
-    const campuses = this._campuses || []
-    if (this._nearbyMatch && Date.now() >= this._nearbyMatch.expiresAt) this.clearNearbyMatch()
-    const match = showNearby && this._nearbyMatch
-    const byId = new Map(campuses.map(item => [item._id, item]))
-    const choices = showNearby ? (match ? match.ids.map(id => byId.get(id)).filter(validPoint) : []) : campuses
-    const remembered = wx.getStorageSync(backend.cacheKey('snacks_home_campus'))
-    const saved = remembered && typeof remembered.campusId === 'string' ? remembered.campusId : null
-    const current = byId.get(saved) || (!showNearby && saved === null && choices.length === 1 ? choices[0] : null)
-    const missingLastCampus = Boolean(this._campuses && saved && !current)
-    const suggestCampusSwitch = Boolean(current && match && match.departedCampusId === current._id &&
-      choices.some(item => item._id !== current._id))
-    const defaultLabel = missingLastCampus ? '选择校区' : showNearby ? (choices.length ? '选择附近校区' : '定位找校区') : ALL_CAMPUSES.label
-    this.setData({ showNearby, nearbyChecked: !!match, campusChoices: showNearby ? choices : [ALL_CAMPUSES, ...choices],
-      campusId: current ? current._id : '', campusLabel: current ? current.label : defaultLabel,
-      missingLastCampus, suggestCampusSwitch })
+  campusState(state) {
+    return { campusState: state, campusStatusText: STATUS_TEXT[state], canLocate: RETRY_STATES.includes(state) }
   },
 
-  invalidateNearbyRequest() {
-    this._locationSequence = (this._locationSequence || 0) + 1
+  clearCampusMatch(state) {
+    clearTimeout(this._nearbyTimer)
+    this._campusMatch = null
+    const campusList = !this._searchQuery
+    if (campusList) this._storeSequence = (this._storeSequence || 0) + 1
+    this.setData({ ...this.campusState(state), campusId: '', campusLabel: '选择附近校区', campusChoices: [],
+      missingLastCampus: false, nearbyStores: [], nearbyState: '',
+      ...(campusList ? { stores: [], loading: false, loadError: false } : {}) })
   },
 
-  clearNearbyMatch() {
-    if (this._nearbyTimer != null) clearTimeout(this._nearbyTimer)
-    this._nearbyTimer = null
-    this._nearbyMatch = null
+  campusMatchIsFresh() { return !!this._campusMatch && Date.now() < this._campusMatch.expiresAt },
+  expireCampusMatch() {
+    if (this._campusMatch && !this.campusMatchIsFresh()) this.clearCampusMatch('expired')
   },
 
-  expireNearbyMatch() {
-    if (!this._nearbyMatch || Date.now() < this._nearbyMatch.expiresAt) return
-    this.clearNearbyMatch()
-    this.setData({ nearbyState: '', nearbyStores: [] })
-    this.syncCampusChoices()
-  },
-
-  showCampusMenu() {
-    this.expireNearbyMatch()
-    this.setData({ campusMenuOpen: true })
-  },
-
-  dismissCampusSuggestion() {
-    if (this._nearbyMatch) this._nearbyMatch.departedCampusId = ''
-    this.setData({ suggestCampusSwitch: false })
-  },
-
-  showNearbyResult(result, suggest = true) {
-    if (result.ids) {
-      const current = this.data.campusId
-      const departed = suggest && current && result.outsideIds.includes(current) && result.ids.length > 0
-      this.clearNearbyMatch()
-      this._nearbyMatch = { ids: result.ids, expiresAt: Date.now() + NEARBY_MATCH_TTL_MS,
-        departedCampusId: departed ? current : '' }
-      this._nearbyTimer = setTimeout(() => this.expireNearbyMatch(), NEARBY_MATCH_TTL_MS)
-    } else {
-      this.clearNearbyMatch()
-    }
-    const names = new Map((this._campuses || []).map(item => [item._id, item.label]))
-    this.setData({ nearbyState: result.state, nearbyStores: (result.stores || []).slice(0, 4)
-      .map(store => ({ ...store, campusLabel: names.get(store.campusId) || '' })) })
-    this.syncCampusChoices()
+  restoreCampusChoice() {
+    const saved = wx.getStorageSync(backend.cacheKey('snacks_home_campus'))?.campusId
+    const campus = this._campusMatch.choices.find(item => item._id === saved)
+    this.setData({ campusId: campus?._id || '', campusLabel: campus?.label || '选择附近校区',
+      missingLastCampus: !!saved && !campus })
   },
 
   async loadStores() {
+    this.expireCampusMatch()
     const sequence = this._storeSequence = (this._storeSequence || 0) + 1
-    const query = this.data.query.trim()
-    const campusId = query ? '' : this.data.campusId
-    if (!query && !campusId && (this.data.showNearby || this.data.missingLastCampus)) {
+    const query = this._searchQuery || ''
+    const campusId = this.data.campusId
+    const match = this._campusMatch
+    if (!query && (!this.campusMatchIsFresh() || !match.choices.some(item => item._id === campusId))) {
       this.setData({ stores: [], loading: false, loadError: false, searched: false })
       return
     }
-    const labels = new Map((this._campuses || []).map(item => [item._id, item.label]))
-    this.setData({ loading: true, loadError: false, searched: !!query })
+    const labels = new Map(this.data.campusChoices.map(item => [item._id, item.label]))
+    this.setData({ stores: [], loading: true, loadError: false, searched: !!query })
+    const current = () => sequence === this._storeSequence && (query ||
+      (this.campusMatchIsFresh() && match === this._campusMatch && campusId === this.data.campusId))
     try {
-      const stores = await api.request('listStores', query ? { query } : (campusId ? { campusId } : {}))
-      if (sequence !== this._storeSequence) return
-      this.setData({ stores: stores.map(item => ({ ...decorateStore(item), campusLabel: labels.get(item.campusId) || '' })), loading: false })
+      const stores = await api.request('listStores', query ? { query } : { campusId })
+      if (!current()) return
+      const scope = query ? stores : stores.filter(item => item.campusId === campusId)
+      this.setData({ stores: scope.map(item => ({ ...decorateStore(item), campusLabel: labels.get(item.campusId) || item.campusLabel || '' })), loading: false })
     } catch (error) {
-      if (sequence !== this._storeSequence) return
+      if (!current()) return
       this.setData({ stores: [], loading: false, loadError: true })
       wx.showToast({ title: error.message || '加载失败', icon: 'none' })
     }
   },
 
-  onInput(event) {
-    this.setData({ query: event.detail.value })
-  },
-
+  onInput(event) { this.setData({ query: event.detail.value }) },
   onSearch() {
+    this._searchQuery = this.data.query.trim()
     return this.loadStores()
   },
-
+  retryStores() { return this.loadStores() },
   clearSearch() {
+    this._searchQuery = ''
     this.setData({ query: '' })
     return this.loadStores()
   },
 
   toggleCampusMenu() {
-    if (this.data.campusMenuOpen) this.closeCampusMenu()
-    else this.showCampusMenu()
+    if (this.data.campusMenuOpen) return this.closeCampusMenu()
+    this.setData({ campusMenuOpen: true })
+    return this.refreshHome(this.newVisit())
   },
   closeCampusMenu() { if (this.data.campusMenuOpen) this.setData({ campusMenuOpen: false }) },
 
   changeCampus(event) {
+    this.expireCampusMatch()
     const { id } = event.currentTarget.dataset
-    return this.selectCampus(this.data.campusChoices.find(item => item._id === id))
-  },
-
-  selectCampus(campus) {
-    this.expireNearbyMatch()
-    if (!campus || !this.data.campusChoices.some(item => item._id === campus._id)) return
-    this.dismissCampusSuggestion()
-    wx.setStorageSync(backend.cacheKey('snacks_home_campus'), { campusId: campus._id })
-    this.syncCampusChoices()
+    if (!this.campusMatchIsFresh() || !this._campusMatch.choices.some(campus => campus._id === id)) return
+    wx.setStorageSync(backend.cacheKey('snacks_home_campus'), { campusId: id })
+    this.restoreCampusChoice()
+    this._searchQuery = ''
     this.setData({ campusMenuOpen: false, query: '' })
     return this.loadStores()
   },
 
-  async findNearby(event) {
-    if (!this.data.showNearby || this.data.locating) return
-    if (!location.included) return wx.showToast({ title: '附近校区定位暂未开通', icon: 'none' })
-    if (!location.available()) return wx.showToast({ title: '当前微信不支持定位，可直接搜店', icon: 'none' })
-    if (!(this._campuses || []).some(validPoint)) return wx.showToast({ title: '暂无可推荐的校区，可直接搜店', icon: 'none' })
-    this.invalidateNearbyRequest()
-    const sequence = this._locationSequence
-    this.setData({ locating: true, nearbyState: 'checking', nearbyStores: [] })
-    try {
-      const point = await location.getPoint()
-      if (sequence !== this._locationSequence || !this.data.showNearby) return
-      if (!validPoint(point)) throw new Error('无有效位置')
-      const match = matchCampusIds(point, this._campuses || [])
-      const result = backend.provider() === 'cloudrun' ? await queryAvailableStores(match.ids) : { state: 'empty' }
-      if (sequence !== this._locationSequence || !this.data.showNearby) return
-      this.showNearbyResult({ ...match, ...result }, false)
-      if (!this._hidden && event?.currentTarget?.dataset?.menu !== 'no') this.showCampusMenu()
-    } catch (error) {
-      if (sequence === this._locationSequence && !this._hidden) {
-        this.showNearbyResult({ state: 'permission' })
-        wx.showToast({ title: '暂未获取定位，可在设置开启后重试', icon: 'none' })
-      }
-    } finally {
-      if (sequence === this._locationSequence) this.setData({ locating: false })
-    }
+  findNearby(event) {
+    if (!this.data.canLocate) return
+    if (event?.currentTarget?.dataset?.menu === 'yes') this.setData({ campusMenuOpen: true })
+    return this.refreshHome(this.newVisit({ interactive: true }))
   },
 
   openStore(event) {
-    wx.navigateTo({ url: `/pages/store/index?id=${encodeURIComponent(event.currentTarget.dataset.id)}` })
+    const { id, nearby } = event.currentTarget.dataset
+    this.expireCampusMatch()
+    const isNearby = nearby === 'yes'
+    if ((isNearby || !this._searchQuery) && !this.campusMatchIsFresh()) return
+    const rows = isNearby ? this.data.nearbyStores : this.data.stores
+    if (rows.some(store => store._id === id)) wx.navigateTo({ url: `/pages/store/index?id=${encodeURIComponent(id)}` })
   },
 
   async goOpenStore() {
@@ -241,15 +210,10 @@ Page({
       const identity = await api.request('getMyIdentity')
       const approvedStore = identity.store && identity.store.approvalStatus === 'APPROVED'
       wx.navigateTo({ url: approvedStore ? '/pages/merchant/index' : '/pages/merchant-apply/index' })
-    } catch (error) {
-      wx.showToast({ title: error.message || '身份加载失败', icon: 'none' })
-    }
+    } catch (error) { wx.showToast({ title: error.message || '身份加载失败', icon: 'none' }) }
   },
 
   onShareAppMessage() {
-    return {
-      title: '宿舍里的零食铺，搜店名就能下单',
-      path: backend.withBackend('/pages/home/index')
-    }
+    return { title: '宿舍里的零食铺，搜店名就能下单', path: backend.withBackend('/pages/home/index') }
   }
 })

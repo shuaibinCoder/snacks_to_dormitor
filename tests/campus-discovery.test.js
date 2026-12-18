@@ -37,7 +37,7 @@ function mount(name, { rows = [a, b], custom, storage = new Map(), enableLocatio
     showLoading() {}, hideLoading() {}, setNavigationBarTitle() {},
     getSetting: ({ success }) => success({ authSetting: { 'scope.userFuzzyLocation': locationGranted } }),
     getPrivacySetting: ({ success }) => success({ needAuthorization: privacyNeeded }),
-    navigateTo: ({ url }) => navigations.push(url),
+    navigateTo: ({ url }) => navigations.push(url), stopPullDownRefresh() {},
     getFuzzyLocation: ({ type, success, fail }) => {
       locationCalls++
       assert.equal(type, 'gcj02')
@@ -57,7 +57,7 @@ function mount(name, { rows = [a, b], custom, storage = new Map(), enableLocatio
     }
     if (action === 'getCampusDiscovery') return { campuses: rows, nearbyEnabled }
     if (action === 'listCampuses') return rows
-    if (action === 'listStores') return [{ _id: 'shop', campusId: b._id }]
+    if (action === 'listStores') return [{ _id: 'shop', campusId: data.campusId || b._id }]
     if (action === 'listNearbyAvailableStores') return [{ _id: 'open-shop', campusId: b._id, name: '营业中的店铺' }]
     if (action === 'getMyIdentity') return {}
     throw new Error(`Unexpected action ${action}`)
@@ -67,17 +67,18 @@ function mount(name, { rows = [a, b], custom, storage = new Map(), enableLocatio
   const driver = enableLocation ? locationDriver(wx) : { included: false, available: () => false }
   const nearbyFile = require.resolve('../miniprogram/utils/nearby-visit')
   const nearbyModule = { exports: {} }
-  vm.runInNewContext(fs.readFileSync(nearbyFile, 'utf8'), { module: nearbyModule, require: id => ({
+  vm.runInNewContext(fs.readFileSync(nearbyFile, 'utf8'), { module: nearbyModule, Date: { now: () => now }, require: id => ({
     './api': { request }, './backend': { provider: () => 'cloudrun' }, './campus-location': driver
   }[id] || createRequire(nearbyFile)(id)) })
+  const newVisit = options => { visit?.stop(); visit = nearbyModule.exports.startNearbyVisit({}, options); return visit }
   const scoped = id => ({
-    '../../utils/api': { request }, '../../utils/backend': { cacheKey: name => `${name}:test`, provider: () => 'cloudrun' },
+    '../../utils/api': { request }, '../../utils/backend': { cacheKey: name => `${name}:test`, provider: () => 'cloudrun', recordLinkError: () => '', settings: () => ({}) },
     '../../utils/notifications': { refreshUnreadBadge() {} },
     '../../utils/campus-location': driver, '../../utils/nearby-visit': nearbyModule.exports,
     '../../utils/campus-map-picker': includeMapPicker ? locationDriver(wx, 'campus-map-picker') : { included: false, available: () => false }
   }[id] || real(id))
   vm.runInNewContext(fs.readFileSync(file, 'utf8'), {
-    wx, require: scoped, getApp: () => ({ nearbyVisit: visit }), Page: value => { page = value }, Date: { now: () => now },
+    wx, require: scoped, getApp: () => ({ nearbyVisit: visit, refreshNearbyVisit: newVisit }), Page: value => { page = value }, Date: { now: () => now },
     setTimeout: (fn, delay) => { timers.set(++timerId, { fn, due: now + delay }); return timerId },
     clearTimeout: id => timers.delete(id)
   }, { filename: file })
@@ -92,302 +93,211 @@ function mount(name, { rows = [a, b], custom, storage = new Map(), enableLocatio
       if (timer.due <= now) { timers.delete(id); timer.fn() }
     }
   }
-  return { appShow() { visit?.stop(); visit = nearbyModule.exports.startNearbyVisit(); return visit },
+  return { appShow: newVisit,
     appHide() { visit?.stop(); visit = null }, page, calls, storage, toasts, navigations, sheet: () => actionSheet, modal: () => modal, locationCalls: () => locationCalls, advanceTime }
 }
 
-test('唯一校区默认推荐，全部校区可记住，跨校搜店名，分享不依赖定位', async () => {
-  const first = mount('home', { rows: [b] })
-  first.page.onLoad({ storeId: 'shop-share' })
-  await first.page.refreshHome()
-  assert.deepEqual(first.navigations, ['/pages/store/index?id=shop-share'])
-  assert.equal(first.page.data.campusId, b._id)
-  assert.deepEqual(first.calls.at(-1), ['listStores', { campusId: b._id }])
-  assert.equal(first.page.data.stores[0].campusLabel, '测试大学 · 本部')
-  assert.equal(first.page.data.showNearby, false)
-  first.page.onInput({ detail: { value: ' 跨校零食店 ' } })
-  await first.page.onSearch()
-  assert.deepEqual(first.calls.at(-1), ['listStores', { query: '跨校零食店' }])
-  await first.page.clearSearch()
-  assert.deepEqual(first.calls.at(-1), ['listStores', { campusId: b._id }])
-  first.page.toggleCampusMenu()
-  assert.equal(first.page.data.campusMenuOpen, true)
-  await first.page.changeCampus(tapCampus(''))
-  assert.equal(first.page.data.campusMenuOpen, false)
-  const again = mount('home', { rows: [b], storage: first.storage })
-  await again.page.refreshHome()
-  assert.equal(again.page.data.campusId, '')
-  assert.deepEqual(again.calls.at(-1), ['listStores', {}])
-  assert.equal(first.locationCalls(), 0)
-})
-
-test('目录不可用时仍加载店铺；慢返回的店铺请求不能覆盖新搜索', async () => {
-  let resolveSlow
-  const home = mount('home', { custom: (action, data) => {
-    if (action === 'getCampusDiscovery' || action === 'listCampuses') return Promise.reject(new Error('目录不可用'))
-    if (action === 'listStores' && !data.query) return new Promise(resolve => { resolveSlow = resolve })
-  } })
-  const refresh = home.page.refreshHome()
-  await new Promise(resolve => setImmediate(resolve))
-  await home.page.onInput({ detail: { value: '可乐' } })
-  await home.page.onSearch()
-  resolveSlow([{ _id: 'stale' }])
-  await refresh
-  assert.equal(home.page.data.stores[0]._id, 'shop')
-  assert.equal(home.page.data.showNearby, false)
-})
-
-test('3 公里范围含边界以内，按距离排序，不用旧版 5 项上限', () => {
+test('3 公里边界内按距离排序，超距或无坐标的校区不可选', () => {
   const degrees = km => km * 180 / (6371 * Math.PI)
   const justInside = { ...a, _id: 'edge-in', latitude: degrees(2.999) }
   const justOutside = { ...a, _id: 'edge-out', latitude: degrees(3.001) }
   assert.deepEqual(nearbyCampuses({ latitude: 0, longitude: 120 }, [justOutside, c, justInside]).map(item => item._id), ['edge-in'])
   assert.deepEqual(nearbyCampuses(point, [a, c, remote, b]).map(item => item._id), [b._id, a._id])
   assert.equal(nearbyCampuses({ latitude: null, longitude: 120 }, [a]).length, 0)
-  assert.equal(nearbyCampuses(point, Array.from({ length: 8 }, (_, index) => ({ ...b, _id: String(index) }))).length, 8)
 })
 
-test('主动定位后左上角仅展示近校区；确认才记住校区，禁用全部浏览但全站搜索仍可用', async () => {
-  const nearby = mount('home', { enableLocation: true, nearbyEnabled: true, rows: [a, c, remote, b] })
-  await nearby.page.refreshHome()
-  assert.equal(nearby.page.data.showNearby, true)
-  assert.equal(nearby.page.data.nearbyRadiusKm, 3)
-  assert.equal(nearby.page.data.campusId, '')
-  assert.deepEqual(plain(nearby.page.data.campusChoices), [])
-  nearby.page.toggleCampusMenu()
-  assert.equal(nearby.page.data.campusMenuOpen, true)
-  assert.equal(nearby.locationCalls(), 0)
-  await nearby.page.findNearby()
-  assert.equal(nearby.page.data.campusMenuOpen, true)
-  assert.equal(nearby.locationCalls(), 1)
-  assert.equal(nearby.sheet(), undefined)
-  assert.deepEqual(plain(nearby.page.data.campusChoices.map(item => item._id)), ['main', 'east'])
-  assert.deepEqual(Object.keys(nearby.page._nearbyMatch).sort(), ['departedCampusId', 'expiresAt', 'ids'])
-  await nearby.page.changeCampus(tapCampus(remote._id))
-  await nearby.page.changeCampus(tapCampus(''))
-  assert.equal(nearby.page.data.campusId, '')
-  assert.deepEqual(nearby.calls, [['getCampusDiscovery', {}], ['listNearbyAvailableStores', { campusIds: ['main', 'east'] }]])
-  assert.equal(nearby.storage.has(key), false)
-  await nearby.page.changeCampus(tapCampus(a._id))
-  assert.equal(nearby.page.data.campusMenuOpen, false)
-  assert.equal(nearby.page.data.campusLabel, '测试大学 · 东校区')
-  assert.deepEqual(nearby.storage.get(key), { campusId: a._id })
-  assert.deepEqual(nearby.calls.at(-1), ['listStores', { campusId: a._id }])
-  nearby.page.onInput({ detail: { value: '外校旧店' } })
-  await nearby.page.onSearch()
-  assert.deepEqual(nearby.calls.at(-1), ['listStores', { query: '外校旧店' }])
-})
-
-test('拒绝定位、无近校区或不支持时不退回全部校区；可直接搜店', async () => {
-  for (const [options, message] of [
-    [{ enableLocation: false }, '附近校区定位暂未开通'],
-    [{ enableLocation: true, apiSupported: false }, '当前微信不支持定位'],
-    [{ enableLocation: true, rows: [c] }, '暂无可推荐的校区'],
-    [{ enableLocation: true, locFail: true }, '暂未获取定位'],
-    [{ enableLocation: true, rows: [remote] }, null]
-  ]) {
-    const home = mount('home', { ...options, nearbyEnabled: true })
-    await home.page.refreshHome()
-    assert.equal(home.page.data.showNearby, true)
-    assert.equal(home.locationCalls(), 0)
-    home.page.toggleCampusMenu()
-    await home.page.findNearby()
-    assert.equal(home.page.data.campusMenuOpen, true)
-    assert.equal(home.locationCalls(), options.locFail || !message ? 1 : 0)
-    assert.equal(home.sheet(), undefined)
-    assert.equal(home.page.data.locating, false)
-    assert.equal(home.page.data.nearbyChecked, !message)
-    assert.deepEqual(plain(home.page.data.campusChoices), [])
-    if (message) assert.ok(home.toasts.at(-1).includes(message))
-    else assert.equal(home.toasts.length, 0)
-    assert.equal(home.calls.some(([action]) => action === 'listStores'), false)
-    home.page.onInput({ detail: { value: '零食铺' } })
-    await home.page.onSearch()
-    assert.deepEqual(home.calls.at(-1), ['listStores', { query: '零食铺' }])
-  }
-})
-
-test('附近候选过期、重新打开都不清空上次校区和店铺', async () => {
-  const storage = new Map([[key, { campusId: b._id }]])
-  const home = mount('home', { storage, enableLocation: true, nearbyEnabled: true })
-  await home.page.onShow()
-  assert.equal(home.page.data.campusId, b._id)
-  assert.equal(home.locationCalls(), 0)
-  await home.page.findNearby()
-  assert.equal(home.page.data.nearbyChecked, true)
-  home.advanceTime(10 * 60 * 1000)
-  assert.equal(home.page.data.campusId, b._id)
-  assert.equal(home.page.data.nearbyChecked, false)
-  assert.equal(home.page.data.stores.length, 1)
-  assert.equal(home.page._nearbyMatch, null)
-  assert.deepEqual(storage.get(key), { campusId: b._id })
-  assert.equal(home.locationCalls(), 1)
-  const reopened = mount('home', { storage, enableLocation: true, nearbyEnabled: true })
-  await reopened.page.refreshHome()
-  assert.equal(reopened.page.data.campusId, b._id)
-  assert.deepEqual(reopened.calls, [['getCampusDiscovery', {}], ['listStores', { campusId: b._id }]])
-})
-
-test('已授权首开即时查附近可用店、保留上次校区、不传坐标和不阻塞列表', async () => {
-  let pendingLocation
-  const storage = new Map([[key, { campusId: remote._id }]])
-  const h = mount('home', { rows: [remote, b, a], enableLocation: true, nearbyEnabled: true, storage,
-    locate: request => { pendingLocation = request } })
-  h.appShow()
-  await h.page.onShow()
-  assert.equal(h.page.data.campusId, remote._id)
-  assert.equal(h.page.data.loading, false)
-  assert.equal(h.page.data.nearbyState, 'checking')
-  pendingLocation.success(point)
-  await settle()
-  assert.equal(h.page.data.suggestCampusSwitch, true)
-  assert.equal(h.page.data.campusMenuOpen, false)
-  assert.equal(h.modal(), undefined)
-  assert.deepEqual(storage.get(key), { campusId: remote._id })
-  assert.deepEqual(h.calls.filter(([action]) => action === 'listNearbyAvailableStores'),
-    [['listNearbyAvailableStores', { campusIds: [b._id, a._id] }]])
-  assert.equal(h.page.data.nearbyStores[0]._id, 'open-shop')
+test('唯一校区也不自动选，只有核验内的点击才触发校区店铺查询', async () => {
+  const h = mount('home', { rows: [a, c, remote], enableLocation: true, nearbyEnabled: true })
+  h.appShow(); await h.page.onShow()
+  assert.deepEqual(plain(h.page.data.campusChoices.map(item => item._id)), [a._id])
+  assert.equal(h.page.data.campusId, '')
+  assert.equal(h.calls.some(([action]) => action === 'listStores'), false)
+  await h.page.toggleCampusMenu()
+  for (const id of ['', remote._id, c._id]) await h.page.changeCampus(tapCampus(id))
+  assert.equal(h.storage.has(key), false)
   await h.page.changeCampus(tapCampus(a._id))
   assert.equal(h.page.data.campusId, a._id)
-  assert.equal(h.page.data.suggestCampusSwitch, false)
+  assert.equal(h.page.data.campusMenuOpen, false)
+  assert.deepEqual(h.storage.get(key), { campusId: a._id })
+  assert.deepEqual(h.calls.at(-1), ['listStores', { campusId: a._id }])
+  assert.equal(h.page.data.stores[0].campusId, a._id)
 })
 
-test('每次 App 回到前台都查，不要求专门开关；小程序页面之间切换不重复定位', async () => {
-  const h = mount('home', { rows: [remote, a, b], enableLocation: true, nearbyEnabled: true })
-  const first = h.appShow()
-  await first.result
-  assert.equal(h.locationCalls(), 1) // 不依赖先打开找店页
-  await h.page.onShow()
-  h.page.onHide()
-  await h.page.onShow()
-  assert.equal(h.locationCalls(), 1)
-  h.page.onHide(); h.appHide()
-  const second = h.appShow()
-  await h.page.onShow(); await second.result; await settle()
-  assert.equal(h.locationCalls(), 2)
-  assert.equal(h.page.data.nearbyState, 'ready')
+test('每次回前台重新查：从 A 移到 B 或无校区区域不保留 A，回到 A 恢复偏好', async () => {
+  let current = point
+  const storage = new Map([[key, { campusId: b._id }]])
+  const h = mount('home', { rows: [b, remote], storage, enableLocation: true, nearbyEnabled: true,
+    locate: ({ success }) => success(current) })
+  const resume = () => { h.appShow(); return h.page.onShow() }
+  const hide = () => { h.page.onHide(); h.appHide() }
+  await resume()
+  assert.equal(h.page.data.campusId, b._id)
+  assert.equal(h.page.data.stores[0].campusId, b._id)
+  current = { latitude: remote.latitude, longitude: remote.longitude }
+  hide(); const arriving = resume()
+  assert.equal(h.page.data.campusId, '')
+  assert.deepEqual(plain(h.page.data.stores), [])
+  await arriving
+  assert.equal(h.page.data.missingLastCampus, true)
+  assert.deepEqual(plain(h.page.data.campusChoices.map(item => item._id)), [remote._id])
+  assert.equal(h.page.data.campusId, '')
+  current = { latitude: 31, longitude: 120 }
+  hide(); await resume()
+  assert.equal(h.page.data.campusState, 'empty')
+  assert.deepEqual(plain(h.page.data.campusChoices), [])
+  assert.equal(h.page.data.nearbyStores.length, 0)
+  assert.deepEqual(storage.get(key), { campusId: b._id })
+  current = point
+  hide(); await resume()
+  assert.equal(h.page.data.campusId, b._id)
+  assert.equal(h.locationCalls(), 4)
+  assert.equal(h.calls.filter(([action]) => action === 'listStores').length, 2)
+  assert.equal(h.modal(), undefined)
 })
 
-test('未授权、隐私未确认、运营关闭不主动取定位，位置或接口失败不冒充无店', async () => {
-  for (const [options, state, expected] of [
-    [{ locationGranted: false }, 'permission', 0], [{ privacyNeeded: true }, 'permission', 0],
-    [{ authorizationApis: false }, 'permission', 0], [{ nearbyEnabled: false }, 'off', 0],
-    [{ rows: [c] }, 'no-directory', 0], [{ locFail: true }, 'error', 1],
+test('打开下拉时立即失效，重新定位期间拒绝旧选项和旧卡片，迟到的旧查询不能复活', async () => {
+  let locateCalls = 0, completeLookup, releaseStores
+  const h = mount('home', { rows: [b, remote], enableLocation: true, nearbyEnabled: true,
+    storage: new Map([[key, { campusId: b._id }]]), locate: request => {
+      if (++locateCalls === 1) request.success(point)
+      else completeLookup = request
+    }, custom: (action, params) => {
+      if (action === 'listStores' && params.campusId === b._id) return new Promise(resolve => { releaseStores = resolve })
+    } })
+  h.appShow(); const first = h.page.onShow(); await settle()
+  assert.equal(h.page.data.campusId, b._id)
+  const checking = h.page.toggleCampusMenu()
+  assert.equal(h.page.data.campusState, 'checking')
+  assert.equal(h.page.data.campusId, '')
+  assert.deepEqual(plain(h.page.data.campusChoices), [])
+  h.page.openStore({ currentTarget: { dataset: { id: 'open-shop', nearby: 'yes' } } })
+  await h.page.changeCampus(tapCampus(b._id))
+  assert.equal(h.navigations.length, 0)
+  await settle()
+  releaseStores([{ _id: 'stale', campusId: b._id }]); await first
+  assert.deepEqual(plain(h.page.data.stores), [])
+  completeLookup.success({ latitude: remote.latitude, longitude: remote.longitude })
+  await checking
+  assert.deepEqual(plain(h.page.data.campusChoices.map(item => item._id)), [remote._id])
+  assert.equal(h.page.data.campusId, '')
+  assert.equal(h.page.data.campusMenuOpen, true)
+})
+
+test('校区资格独立于推荐结果：推荐慢、打烊售罄或失败都不误清可浏览校区', async () => {
+  for (const fail of [false, true]) {
+    let finish
+    const h = mount('home', { rows: [b], enableLocation: true, nearbyEnabled: true,
+      storage: new Map([[key, { campusId: b._id }]]), custom: action => {
+        if (action === 'listNearbyAvailableStores') return new Promise((resolve, reject) => {
+          finish = () => fail ? reject(new Error('暂时不可用')) : resolve([])
+        })
+      } })
+    h.appShow(); await h.page.onShow()
+    assert.equal(h.page.data.campusId, b._id)
+    assert.equal(h.page.data.stores[0].campusId, b._id)
+    assert.equal(h.page.data.nearbyState, 'checking')
+    finish(); await settle()
+    assert.deepEqual(plain(h.page.data.campusChoices.map(item => item._id)), [b._id])
+    assert.equal(h.page.data.nearbyState, fail ? 'error' : 'empty')
+    assert.deepEqual(h.calls.find(([action]) => action === 'listNearbyAvailableStores'),
+      ['listNearbyAvailableStores', { campusIds: [b._id] }])
+  }
+})
+
+test('未授权、获取失败、入口关闭或没有校区均只能搜店，禁止无筛选查询', async () => {
+  for (const [options, state, locationCalls] of [
+    [{ locationGranted: false }, 'permission', 0],
+    [{ privacyNeeded: true }, 'permission', 0],
+    [{ authorizationApis: false }, 'permission', 0],
+    [{ nearbyEnabled: false }, 'off', 0],
+    [{ enableLocation: false }, 'unavailable', 0],
+    [{ apiSupported: false }, 'unavailable', 0],
+    [{ rows: [c] }, 'no-directory', 0],
     [{ rows: [remote] }, 'empty', 1],
-    [{ custom: action => action === 'listNearbyAvailableStores' ? Promise.reject(new Error('网络错误')) : undefined }, 'error', 1]
+    [{ locFail: true }, 'location-error', 1],
+    [{ custom: action => action === 'getCampusDiscovery' ? Promise.reject(new Error('目录失败')) : undefined }, 'directory-error', 0]
   ]) {
-    const h = mount('home', { rows: [a, remote], enableLocation: true, nearbyEnabled: true,
-      storage: new Map([[key, { campusId: remote._id }]]), ...options })
-    const visit = h.appShow()
-    await h.page.onShow()
-    assert.equal((await visit.result).state, state)
-    assert.equal(h.locationCalls(), expected)
-    assert.deepEqual(h.storage.get(key), { campusId: remote._id })
-    if (state !== 'no-directory') assert.equal(h.page.data.campusId, remote._id)
+    const h = mount('home', { rows: [b, remote], enableLocation: true, nearbyEnabled: true,
+      storage: new Map([[key, { campusId: b._id }]]), ...options })
+    h.appShow(); await h.page.onShow()
+    assert.equal(h.locationCalls(), locationCalls)
+    assert.equal(h.page.data.campusState, state)
+    assert.equal(h.page.data.campusId, '')
+    assert.deepEqual(plain(h.page.data.campusChoices), [])
+    assert.deepEqual(h.storage.get(key), { campusId: b._id })
+    assert.equal(h.calls.some(([action]) => action === 'listStores' || action === 'listCampuses'), false)
     assert.deepEqual(h.toasts, [])
-    assert.equal(h.modal(), undefined)
+    h.page.onInput({ detail: { value: '外校店铺' } }); await h.page.onSearch()
+    assert.deepEqual(h.calls.at(-1), ['listStores', { query: '外校店铺' }])
+    h.page.openStore({ currentTarget: { dataset: { id: 'shop' } } })
+    assert.deepEqual(h.navigations, ['/pages/store/index?id=shop'])
+    await h.page.clearSearch()
+    assert.equal(h.page.data.stores.length, 0)
   }
 })
 
-test('切到微信后台立即作废未完成的模糊定位，不用过时位置向服务端查店', async () => {
-  let pendingLocation
-  const h = mount('home', { rows: [remote, a], enableLocation: true, nearbyEnabled: true,
-    storage: new Map([[key, { campusId: remote._id }]]), locate: request => { pendingLocation = request } })
-  const visit = h.appShow()
-  await h.page.onShow(); await settle()
+test('首次只有手动入口才获取未授权定位；分享直达不依赖附近资格', async () => {
+  const h = mount('home', { enableLocation: true, nearbyEnabled: true, locationGranted: false })
+  h.page.onLoad({ storeId: 'shop from link' })
+  assert.deepEqual(h.navigations, ['/pages/store/index?id=shop%20from%20link'])
+  h.appShow(); await h.page.onShow()
+  assert.equal(h.locationCalls(), 0)
+  await h.page.findNearby({ currentTarget: { dataset: { menu: 'yes' } } })
+  assert.equal(h.locationCalls(), 1)
+  assert.equal(h.page.data.campusMenuOpen, true)
+  assert.equal(h.page.data.campusChoices.length, 2)
+})
+
+test('位置过期清空资格和展示，不抹掉偏好；重新拉取才恢复', async () => {
+  const h = mount('home', { rows: [b], enableLocation: true, nearbyEnabled: true,
+    storage: new Map([[key, { campusId: b._id }]]) })
+  h.appShow(); await h.page.onShow(); await settle()
+  h.advanceTime(10 * 60 * 1000)
+  assert.equal(h.page.data.campusState, 'expired')
+  assert.equal(h.page.data.campusId, '')
+  assert.equal(h.page.data.stores.length, 0)
+  assert.equal(h.page.data.nearbyStores.length, 0)
+  assert.deepEqual(h.storage.get(key), { campusId: b._id })
+  await h.page.onPullDownRefresh()
+  assert.equal(h.page.data.campusId, b._id)
+  assert.equal(h.locationCalls(), 2)
+})
+
+test('已在后台的定位结果不能查店或者填充校园，从后台返回仍能独立搜店', async () => {
+  let completeLookup
+  const h = mount('home', { enableLocation: true, nearbyEnabled: true, locate: request => { completeLookup = request } })
+  const first = h.appShow(); const opening = h.page.onShow(); await settle()
   h.page.onHide(); h.appHide()
-  pendingLocation.success(point)
-  assert.equal(await visit.result, null)
-  assert.equal(h.page.data.suggestCampusSwitch, false)
+  completeLookup.success(point)
+  await opening
+  assert.equal(await first.campuses, null)
   assert.equal(h.calls.some(([action]) => action === 'listNearbyAvailableStores'), false)
+  h.appShow(); const resuming = h.page.onShow(); await settle()
+  h.page.onInput({ detail: { value: '同学的店' } }); await h.page.onSearch()
+  assert.equal(h.page.data.stores[0]._id, 'shop')
+  completeLookup.success({ latitude: 31, longitude: 120 }); await resuming
+  assert.equal(h.page.data.campusId, '')
+  assert.equal(h.page.data.campusState, 'empty')
+  assert.equal(h.page.data.searched, true)
+  assert.equal(h.page.data.stores[0]._id, 'shop')
 })
 
-test('上次校区从公开目录下线后，提示重新选择而不随机跳到其他校区', async () => {
-  for (const nearbyEnabled of [true, false]) {
-    let rows = [remote, a]
-    const home = mount('home', { rows, enableLocation: true, nearbyEnabled,
-      storage: new Map([[key, { campusId: remote._id }]]),
-      custom: action => action === 'getCampusDiscovery' ? { campuses: rows, nearbyEnabled } : undefined })
-    await home.page.refreshHome()
-    assert.equal(home.page.data.campusId, remote._id)
-    rows = [a]
-    await home.page.refreshHome()
-    assert.equal(home.page.data.missingLastCampus, true)
-    assert.equal(home.page.data.campusId, '')
-    assert.equal(home.page.data.stores.length, 0)
-    assert.equal(home.locationCalls(), 0)
-    assert.deepEqual(home.storage.get(key), { campusId: remote._id })
-    home.page.onInput({ detail: { value: '新店' } })
-    await home.page.onSearch()
-    assert.deepEqual(home.calls.at(-1), ['listStores', { query: '新店' }])
-  }
-})
-
-test('附近模式接口临时失败不放开校区，关闭开关后丢弃在途位置', async () => {
-  let enabled = true
-  let unavailable = false
-  let locationRequest
-  const home = mount('home', { rows: [b, remote], enableLocation: true,
-    locate: request => { locationRequest = request },
-    custom: action => {
-      if (action !== 'getCampusDiscovery') return
-      if (unavailable) return Promise.reject(new Error('临时失败'))
-      return { campuses: [b, remote], nearbyEnabled: enabled }
-    }
-  })
-  await home.page.refreshHome()
-  unavailable = true
-  await home.page.refreshHome()
-  assert.equal(home.page.data.showNearby, true)
-  assert.deepEqual(plain(home.page.data.campusChoices), [])
-  const pending = home.page.findNearby()
-  assert.equal(home.page.data.locating, true)
-  unavailable = false
+test('切换运营开关后旧结果不得覆盖，前台刷新检测到关闭不继续定位', async () => {
+  let enabled = true, finish
+  const h = mount('home', { enableLocation: true, nearbyEnabled: true,
+    storage: new Map([[key, { campusId: b._id }]]), locate: request => { finish = request }, custom: (action, data) => {
+      if (action === 'getCampusDiscovery') return { campuses: [b], nearbyEnabled: enabled }
+    } })
+  h.appShow(); const old = h.page.onShow(); await settle()
+  assert.equal(h.locationCalls(), 1)
   enabled = false
-  await home.page.refreshHome()
-  enabled = true
-  await home.page.refreshHome()
-  locationRequest.success(point)
-  await pending
-  assert.equal(home.page._nearbyMatch, null)
-  assert.equal(home.page.data.locating, false)
-  assert.deepEqual(plain(home.page.data.campusChoices), [])
-})
-
-test('运营开关关闭或无法读取时隐藏入口，仍可手动选校区', async () => {
-  for (const options of [
-    { enableLocation: true, nearbyEnabled: false },
-    { enableLocation: true, nearbyEnabled: true, custom: action => action === 'getCampusDiscovery' ? Promise.reject(new Error('旧后端')) : undefined }
-  ]) {
-    const home = mount('home', options)
-    await home.page.refreshHome()
-    assert.equal(home.page.data.showNearby, false)
-    assert.ok(home.page.data.campusChoices.length > 1)
-    home.page.toggleCampusMenu()
-    assert.equal(home.page.data.campusMenuOpen, true)
-    home.page.onHide()
-    assert.equal(home.page.data.campusMenuOpen, false)
-    await home.page.findNearby()
-    assert.equal(home.locationCalls(), 0)
-    assert.equal(home.toasts.length, 0)
-  }
-})
-
-test('首页刷新读取运营开关变化，关闭后不能发起新定位', async () => {
-  let nearbyEnabled = false
-  const home = mount('home', { enableLocation: true, custom: action => {
-    if (action === 'getCampusDiscovery') return { campuses: [b], nearbyEnabled }
-  } })
-  await home.page.refreshHome()
-  assert.equal(home.page.data.showNearby, false)
-  nearbyEnabled = true
-  await home.page.refreshHome()
-  assert.equal(home.page.data.showNearby, true)
-  nearbyEnabled = false
-  await home.page.refreshHome()
-  await home.page.findNearby()
-  assert.equal(home.locationCalls(), 0)
-  assert.equal(home.page.data.campusId, b._id)
+  await h.page.onPullDownRefresh()
+  finish.success(point); await old
+  assert.equal(h.page.data.campusState, 'off')
+  assert.equal(h.page.data.campusId, '')
+  assert.equal(h.page.data.stores.length, 0)
+  assert.equal(h.locationCalls(), 1)
+  assert.equal(h.calls.some(([action]) => action === 'listNearbyAvailableStores'), false)
 })
 
 test('管理员可预先保存运营开关，失败回滚；普通用户无管理入口', async () => {

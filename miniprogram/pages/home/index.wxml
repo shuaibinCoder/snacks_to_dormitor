@@ -10,38 +10,22 @@
           <view class="campus-chevron"></view>
         </view>
         <view wx:if="{{campusMenuOpen}}" class="campus-menu">
-          <view class="campus-menu-head"><text class="campus-menu-title">{{showNearby ? '附近校区' : '切换校区'}}</text><text class="campus-menu-note">店名搜索不限校区</text></view>
-          <view wx:if="{{showNearby}}" aria-role="button" class="nearby-button {{locating ? 'nearby-busy' : ''}}" aria-disabled="{{locating}}" hover-class="nearby-pressed" bindtap="findNearby">
+          <view class="campus-menu-head"><text class="campus-menu-title">附近校区</text><text class="campus-menu-note">店名搜索不限校区</text></view>
+          <view wx:if="{{campusState === 'ready'}}" class="campus-browsing-note">{{missingLastCampus ? '上次选择的校区当前不可选' : campusStatusText}}</view>
+          <view wx:if="{{canLocate}}" aria-role="button" class="nearby-button" hover-class="nearby-pressed" data-menu="yes" bindtap="findNearby">
             <text class="nearby-icon" aria-hidden="true">⌖</text>
-            <view class="nearby-copy">
-              <text class="nearby-title">{{locating ? '定位中…' : '找附近校区'}}</text>
-              <text class="nearby-subtitle">只显示 {{nearbyRadiusKm}} 公里内的校区</text>
-            </view>
+            <view class="nearby-copy"><text class="nearby-title">定位找附近校区</text><text class="nearby-subtitle">最多显示 {{nearbyRadiusKm}} 公里内的校区</text></view>
             <text class="nearby-arrow" aria-hidden="true">›</text>
           </view>
-          <view wx:if="{{showNearby && campusId}}" class="campus-browsing-note">当前浏览：{{campusLabel}}</view>
-          <scroll-view wx:if="{{campusChoices.length > 0}}" scroll-y class="campus-menu-scroll">
+          <scroll-view wx:if="{{campusChoices.length}}" scroll-y class="campus-menu-scroll">
             <view aria-role="button" hover-class="campus-option-pressed" wx:for="{{campusChoices}}" wx:key="_id" data-id="{{item._id}}" bindtap="changeCampus" class="campus-option {{item._id === campusId ? 'campus-option-active' : ''}}">
-              <view class="campus-option-info">
-                <text class="campus-option-title">{{item.schoolName || item.label}}</text>
-                <text wx:if="{{item.campusName}}" class="campus-option-subtitle">{{item.campusName}}</text>
-              </view>
+              <view class="campus-option-info"><text class="campus-option-title">{{item.schoolName}}</text><text class="campus-option-subtitle">{{item.campusName}}</text></view>
               <text wx:if="{{item._id === campusId}}" class="campus-check">✓</text>
             </view>
           </scroll-view>
-          <view wx:if="{{showNearby && !campusChoices.length}}" class="campus-menu-empty">{{locating ? '正在获取当前位置…' : (nearbyChecked ? '附近 ' + nearbyRadiusKm + ' 公里内暂无可推荐的校区，仍可直接搜店名。' : '点击上方入口查看附近校区，也可直接搜店名。')}}</view>
-          <view wx:if="{{!showNearby && campusChoices.length === 1}}" class="campus-menu-empty">暂无已开通校区，仍可直接搜店名。</view>
+          <view wx:else class="campus-menu-empty">{{campusStatusText}}</view>
         </view>
       </view>
-    </view>
-    <view wx:if="{{suggestCampusSwitch && !campusMenuOpen}}" class="campus-revisit-notice">
-      <view class="campus-revisit-copy">你可能已离开 {{campusLabel}}</view>
-      <view class="campus-revisit-action" aria-role="button" bindtap="showCampusMenu">查看附近 ›</view>
-      <view class="campus-revisit-dismiss" aria-role="button" aria-label="暂不切换校区" bindtap="dismissCampusSuggestion">×</view>
-    </view>
-    <view wx:elif="{{missingLastCampus}}" class="campus-revisit-notice">
-      <view class="campus-revisit-copy">上次选择的校区暂无可浏览店铺</view>
-      <view class="campus-revisit-action" aria-role="button" bindtap="showCampusMenu">{{showNearby ? '找附近校区' : '选校区'}} ›</view>
     </view>
     <view class="eyebrow">DORM SNACKS · 随叫随到</view>
     <view class="hero-title">今晚想吃点什么？</view>
@@ -58,15 +42,13 @@
 
 <view class="page home-page">
   <nickname-welcome wx:if="{{!forwardingStore}}" class="buyer-welcome"></nickname-welcome>
-  <view wx:if="{{showNearby && !searched && !forwardingStore}}" class="nearby-stores card">
+  <view wx:if="{{campusState === 'ready' && !searched && !forwardingStore}}" class="nearby-stores card">
     <view class="nearby-stores-title">附近现在能下单吗？</view>
     <view wx:if="{{nearbyState === 'ready'}}" class="nearby-stores-note">附近校区有店铺正在接单 · 本楼能否配送以店铺页面为准</view>
-    <view wx:elif="{{nearbyState === 'empty'}}" class="nearby-stores-note">{{nearbyChecked && campusChoices.length ? '附近校区暂没有可接单的店铺，可以按店名搜索。' : '附近暂没有可接单的店铺，可以按店名搜索。'}}</view>
+    <view wx:elif="{{nearbyState === 'empty'}}" class="nearby-stores-note">附近校区暂没有可接单的店铺，仍可按校区浏览。</view>
     <view wx:elif="{{nearbyState === 'checking'}}" class="nearby-stores-note">正在检查附近校区的营业店铺…</view>
-    <view wx:elif="{{nearbyState === 'no-directory'}}" class="nearby-stores-note">暂没有可用于定位推荐的校区，可以直接搜店。</view>
-    <view wx:else class="nearby-stores-note">{{nearbyState === 'error' ? '暂时无法确认附近店铺，可以重试或搜店。' : '开启模糊定位后，每次打开都会检查，不会自动切换校区。'}}</view>
-    <button wx:if="{{!nearbyStores.length && nearbyState !== 'checking' && nearbyState !== 'no-directory'}}" class="nearby-stores-action" data-menu="no" bindtap="findNearby">{{nearbyState === 'empty' || nearbyState === 'error' ? '重新检查' : '定位查附近小店'}} ›</button>
-    <view class="nearby-shop" wx:for="{{nearbyStores}}" wx:key="_id" data-id="{{item._id}}" bindtap="openStore" aria-role="button">
+    <view wx:else class="nearby-stores-note">暂时无法确认哪些店能接单，不影响按校区浏览。</view>
+    <view class="nearby-shop" wx:for="{{nearbyStores}}" wx:key="_id" data-id="{{item._id}}" data-nearby="yes" bindtap="openStore" aria-role="button">
       <view class="nearby-shop-logo">{{item.logoEmoji || '🏪'}}</view>
       <view class="nearby-shop-copy"><view class="nearby-shop-name">{{item.name}}</view><view class="nearby-stores-note">{{item.campusLabel}}</view></view>
       <text class="nearby-shop-badge">可接单 ›</text>
@@ -82,8 +64,8 @@
 
   <view class="section-head">
     <view>
-      <view class="section-title">{{searched ? '搜索结果' : (campusId ? '当前校区店铺' : (showNearby ? '附近校区店铺' : '大家常逛'))}}</view>
-      <view class="section-sub">{{searched ? '全站搜索 · 找到 ' + stores.length + ' 家小店' : '营业时间以店铺展示为准'}}</view>
+      <view class="section-title">{{searched ? '搜索结果' : (campusId ? '当前校区店铺' : '按附近校区逛店')}}</view>
+      <view class="section-sub">{{searched ? '全站搜索 · 找到 ' + stores.length + ' 家小店' : '仅展示已核验校区的店铺'}}</view>
     </view>
     <view class="merchant-entry" bindtap="goOpenStore">我要开店 →</view>
   </view>
@@ -92,7 +74,7 @@
     <view class="skeleton card" wx:for="{{[1,2,3]}}" wx:key="*this"></view>
   </view>
 
-  <view wx:elif="{{loadError}}" class="empty" bindtap="onSearch">店铺加载失败，点击重试</view>
+  <view wx:elif="{{loadError}}" class="empty" bindtap="retryStores">店铺加载失败，点击重试</view>
 
   <view wx:elif="{{stores.length}}" class="store-list">
     <view class="store-card card" wx:for="{{stores}}" wx:key="_id" data-id="{{item._id}}" bindtap="openStore">
@@ -120,10 +102,11 @@
     </view>
   </view>
 
-  <view wx:elif="{{(showNearby || missingLastCampus) && !searched && !campusId}}" class="empty" aria-role="button" bindtap="toggleCampusMenu">
+  <view wx:elif="{{!searched && !campusId}}" class="empty">
     <text class="empty-icon">⌖</text>
-    <view>{{showNearby ? (campusChoices.length ? '请选择一个附近校区' : '定位后查看附近校区店铺') : '请选择一个校区'}}</view>
-    <view class="empty-sub">打开左上角校区菜单，或直接搜店名</view>
+    <view>{{campusState === 'ready' ? (missingLastCampus ? '上次的校区当前不可选，请重新选择' : '请选择一个附近校区') : campusStatusText}}</view>
+    <button wx:if="{{canLocate}}" class="nearby-stores-action" bindtap="findNearby">定位找附近校区</button>
+    <button wx:elif="{{campusState === 'ready'}}" class="nearby-stores-action" bindtap="toggleCampusMenu">选择附近校区</button>
   </view>
 
   <view wx:else class="empty">

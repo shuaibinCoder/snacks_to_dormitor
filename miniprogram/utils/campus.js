@@ -1,8 +1,5 @@
-const ALL_CAMPUSES = { _id: '', label: '全部校区' }
 const CHOOSE_CAMPUS = { _id: '', label: '请选择服务校区' }
 const NEARBY_CAMPUS_RADIUS_KM = 3
-// 模糊定位越过候选边界一点，不足以提示用户换校区。
-const CAMPUS_DEPARTURE_KM = NEARBY_CAMPUS_RADIUS_KM + 0.5
 
 function campusOptions(rows) {
   return rows.map(item => ({ ...item, label: `${item.schoolName} · ${item.campusName}` }))
@@ -36,5 +33,5 @@ function nearbyCampuses(point, campuses) {
     .map(item => item.campus)
 }
 
-module.exports = { ALL_CAMPUSES, CHOOSE_CAMPUS, campusOptions, pickerCampus, validPoint, distanceKm,
-  nearbyCampuses, NEARBY_CAMPUS_RADIUS_KM, CAMPUS_DEPARTURE_KM }
+module.exports = { CHOOSE_CAMPUS, campusOptions, pickerCampus, validPoint, distanceKm,
+  nearbyCampuses, NEARBY_CAMPUS_RADIUS_KM }

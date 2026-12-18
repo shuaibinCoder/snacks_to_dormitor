@@ -7,10 +7,12 @@ const { decorateStore, decorateProduct, money } = require('../../utils/format')
 Page({
   data: {
     storeId: '', store: null, products: [], categories: [], activeCategory: '全部', displayProducts: [],
-    cartMap: {}, cartItems: [], cartCount: 0, cartTotal: '0.00', loading: true, loadError: '', deliveryManaged: false, deliveryBuildings: '', reorderMessage: '', reorderIssues: []
+    cartMap: {}, cartItems: [], cartCount: 0, cartTotal: '0.00', loading: true, loadError: '', linkError: '', deliveryManaged: false, deliveryBuildings: '', reorderMessage: '', reorderIssues: []
   },
 
-  onLoad(options) {
+  onLoad(options = {}) {
+    const linkError = backend.recordLinkError(options)
+    if (linkError) { this.setData({ linkError, loadError: linkError, loading: false }); return }
     this.setData({ storeId: options.id || '' })
     this._reorderId = options.reorderId || ''
     return this.loadStore()

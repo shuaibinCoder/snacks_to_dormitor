@@ -50,7 +50,7 @@ function mount({ mode = 0, cancel, confirm = true, buyer = false, photo = true, 
   runFile(require.resolve('../miniprogram/utils/delivery-photo'), { module })
   runFile(require.resolve('../miniprogram/pages/order/index'), {
     Page: value => { page = value }, setTimeout() {}, clearTimeout() {}, setInterval() {}, clearInterval() {}
-  }, { '../../utils/api': api, '../../utils/backend': { provider: () => 'cloudrun' }, '../../utils/delivery-photo': module.exports })
+  }, { '../../utils/api': api, '../../utils/backend': { provider: () => 'cloudrun', recordLinkError: () => '' }, '../../utils/delivery-photo': module.exports })
   page.setData = patch => Object.assign(page.data, patch)
   page.onLoad({ id: 'order_1', mode: buyer ? 'buyer' : 'merchant' })
   return { page, calls, local, toasts, image }
