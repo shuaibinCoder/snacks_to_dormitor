@@ -1,6 +1,7 @@
 const api = require('../../utils/api')
 const backend = require('../../utils/backend')
 const { decorateOrder, formatTime } = require('../../utils/format')
+const { captureDeliveryPhoto, canceled, writeDeliveryPreview, removeDeliveryPreview } = require('../../utils/delivery-photo')
 const { ORDER_STATUS, ORDER_REJECT_REASONS } = require('../../utils/constants')
 
 const nextActions = {
@@ -18,11 +19,15 @@ const descriptions = {
 
 Page({
   data: { orderId: '', order: null, merchantMode: false, action: null, created: false, countdown: '',
-    deadlineReached: false, updating: false, loading: true, loadError: '' },
+    deadlineReached: false, updating: false, loading: true, loadError: '', photoLoading: false },
   onLoad(options) { this.setData({ orderId: options.id, merchantMode: options.mode === 'merchant', created: options.created === '1' }) },
   onShow() { this._visible = true; return this.loadOrder() },
   onHide() { this.stop() },
-  onUnload() { this.stop() },
+  onUnload() {
+    this._unloaded = true
+    this.stop()
+    removeDeliveryPreview(this._photoFile)
+  },
   stop() {
     this._visible = false
     this._session = (this._session || 0) + 1
@@ -98,6 +103,9 @@ Page({
   updateStatus(event) {
     if (this.data.updating || this.data.deadlineReached || this._choosing) return
     const status = event.currentTarget.dataset.status
+    if (status === 'DELIVERED' && this.data.merchantMode) {
+      return this.confirmDelivery()
+    }
     if (status === 'REJECTED' && backend.provider() === 'cloudrun') {
       this._choosing = true
       return wx.showActionSheet({
@@ -117,7 +125,48 @@ Page({
         complete: () => { this._choosing = false } })
     } else this.doUpdate(status)
   },
-  async doUpdate(status, rejectReason) {
+  async confirmDelivery() {
+    if (this.data.order?.status !== 'DELIVERING') return
+    this._choosing = true
+    try {
+      let photo
+      if (backend.provider() === 'cloudrun' && this.data.order.canAttachDeliveryPhoto) {
+        const mode = await new Promise(resolve => wx.showActionSheet({
+          itemList: ['拍照并确认送达', '不拍照，确认送达'],
+          success: res => resolve(res.tapIndex), fail: () => resolve(-1)
+        }))
+        if (mode !== 0 && mode !== 1) return
+        if (mode === 0) photo = await captureDeliveryPhoto()
+      }
+      if (this._unloaded) return
+      const confirmed = await new Promise(resolve => wx.showModal({
+        title: '确认送达', content: photo ? '照片将随订单发给买家。请确认只拍到商品和交接点，没有人脸、门牌或个人信息。'
+          : '确定商品已到达约定的交接位置？本次不会上传照片。',
+        success: res => resolve(res.confirm === true), fail: () => resolve(false)
+      }))
+      if (confirmed && !this._unloaded) await this.doUpdate('DELIVERED', '', photo)
+    } catch (error) {
+      if (!canceled(error) && !this._unloaded) wx.showToast({ title: error.message || '拍照未成功，可重试或选择不拍照', icon: 'none' })
+    } finally { this._choosing = false }
+  },
+  async viewDeliveryPhoto() {
+    if (!this._visible || !this.data.order?.hasDeliveryPhoto || this.data.photoLoading) return
+    const session = this._session
+    const current = () => this._visible && this._session === session && !this._unloaded
+    this.setData({ photoLoading: true })
+    try {
+      const result = await api.request('getOrderDeliveryPhoto', { orderId: this.data.orderId })
+      if (!current()) return
+      const file = await writeDeliveryPreview(result.imageBase64)
+      if (!current()) return removeDeliveryPreview(file)
+      removeDeliveryPreview(this._photoFile)
+      this._photoFile = file
+      wx.previewImage({ urls: [file], showmenu: false, fail: () => wx.showToast({ title: '无法打开照片，请重试', icon: 'none' }) })
+    } catch (error) {
+      if (current()) wx.showToast({ title: error.message || '暂时无法查看送达照片，可重试', icon: 'none' })
+    } finally { if (!this._unloaded) this.setData({ photoLoading: false }) }
+  },
+  async doUpdate(status, rejectReason, photo) {
     if (!this._visible || this.data.updating) return
     const session = this._session
     const current = () => this._visible && this._session === session
@@ -130,6 +179,7 @@ Page({
       if (!current()) return
       const params = { orderId: this.data.orderId, status }
       if (rejectReason) params.rejectReason = rejectReason
+      if (photo) params.deliveryPhotoBase64 = photo
       const raw = await api.request('updateOrderStatus', params)
       if (!current()) return
       if (raw && raw.status) this.applyOrder(raw)

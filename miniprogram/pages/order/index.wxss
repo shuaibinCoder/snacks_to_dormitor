@@ -10,3 +10,8 @@
 .order-countdown{margin-top:14rpx;font-size:24rpx;font-weight:750;color:#954522;}
 
 .buy-again-card{margin-top:22rpx;padding:20rpx;}
+.delivery-proof { margin-bottom:22rpx; padding:22rpx 24rpx; display:flex; gap:16rpx; align-items:center; }
+.delivery-proof-copy { flex:1; }
+.delivery-proof-title { color:#362720; font-weight:800; font-size:29rpx; }
+.delivery-proof-note { color:#706257; font-size:23rpx; margin-top:8rpx; }
+.delivery-proof-action { width:auto !important; flex-shrink:0; min-height:66rpx; padding:0 20rpx; border-radius:34rpx; color:#8a3c20; background:#fff1e4; font-size:24rpx; }

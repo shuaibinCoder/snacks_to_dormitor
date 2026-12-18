@@ -87,3 +87,12 @@ page { background: #f8f7f4; }
 .campus-revisit-copy { flex:1; min-width:0; overflow-wrap:anywhere; color:#705143; }
 .campus-revisit-action { flex:none; padding:8rpx 0; color:#923c1a; font-weight:700; }
 .campus-revisit-dismiss { flex:none; padding:4rpx 12rpx; color:#705143; font-size:34rpx; line-height:1; }
+.nearby-stores { padding:22rpx 26rpx; margin-bottom:22rpx; }
+.nearby-stores-title { font-size:30rpx; font-weight:800; color:#34271e; }
+.nearby-stores-note { font-size:23rpx; line-height:1.5; color:#74675d; margin-top:6rpx; }
+.nearby-stores-action { width:auto !important; min-height:64rpx; margin-top:12rpx; padding:0 20rpx; border-radius:36rpx; background:#fff1e4; color:#963e22; font-size:24rpx; }
+.nearby-shop { display:flex; align-items:center; gap:14rpx; padding:14rpx 0; border-top:1rpx solid #f1ebe4; margin-top:10rpx; }
+.nearby-shop-logo { flex-shrink:0; width:62rpx; height:62rpx; line-height:62rpx; border-radius:18rpx; background:#fff0e3; text-align:center; font-size:32rpx; }
+.nearby-shop-copy { min-width:0; flex:1; }
+.nearby-shop-name { font-size:27rpx; font-weight:750; overflow-wrap:anywhere; }
+.nearby-shop-badge { flex-shrink:0; color:#267143; font-size:23rpx; }

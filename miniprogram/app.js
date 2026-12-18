@@ -1,5 +1,7 @@
 const { initLocalData, initializeBackend, switchBackend } = require('./utils/api')
 const backend = require('./utils/backend')
+const { startNearbyVisit } = require('./utils/nearby-visit')
+const { clearDeliveryPreviews } = require('./utils/delivery-photo')
 const { primeNotificationConfig, updateNotificationConfigCache } = require('./utils/notifications')
 
 App({
@@ -14,12 +16,27 @@ App({
     }
     this._entryOptions = options
     initLocalData()
+    clearDeliveryPreviews()
     this.startBackend()
+    this.refreshNearbyVisit()
   },
 
   onShow(options = {}) {
     this._entryOptions = options
     if (this.globalData.backendConfigured) backend.checkEntry(options, this.globalData)
+    // 冷启动已预先安排；热启动由 onHide 清除上一个检查。
+    if (!this.nearbyVisit) this.refreshNearbyVisit()
+  },
+
+  refreshNearbyVisit() {
+    this.nearbyVisit?.stop()
+    this.nearbyVisit = startNearbyVisit(this.globalData)
+    return this.nearbyVisit
+  },
+
+  onHide() {
+    this.nearbyVisit?.stop()
+    this.nearbyVisit = null
   },
 
   /** 初始化代码指定的会话后端；失败不自动换库，主动重试不重发业务请求。 */

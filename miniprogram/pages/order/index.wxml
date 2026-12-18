@@ -18,6 +18,11 @@
     <view wx:if="{{merchantMode}}" class="phone-btn" bindtap="callMerchant">☎</view>
   </view>
 
+  <view wx:if="{{order.hasDeliveryPhoto}}" class="card delivery-proof">
+    <view class="delivery-proof-copy"><view class="delivery-proof-title">送达照片</view><view class="delivery-proof-note">商家拍摄的实际交接位置</view></view>
+    <button class="delivery-proof-action" bindtap="viewDeliveryPhoto" disabled="{{photoLoading}}" loading="{{photoLoading}}">查看照片 ›</button>
+  </view>
+
   <view class="card goods-card">
     <view class="shop-line"><text>{{order.storeLogoEmoji}}</text><text>{{order.storeName}}</text></view>
     <view class="detail-item" wx:for="{{order.items}}" wx:key="productId"><image wx:if="{{item.image}}" class="detail-image detail-photo" src="{{item.image}}" mode="aspectFill"></image><view wx:else class="detail-image">{{item.emoji}}</view><view class="detail-name">{{item.name}}</view><text>×{{item.quantity}}</text><text class="detail-price">¥{{item.subtotalText}}</text></view>

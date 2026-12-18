@@ -31,10 +31,6 @@
           </scroll-view>
           <view wx:if="{{showNearby && !campusChoices.length}}" class="campus-menu-empty">{{locating ? '正在获取当前位置…' : (nearbyChecked ? '附近 ' + nearbyRadiusKm + ' 公里内暂无可推荐的校区，仍可直接搜店名。' : '点击上方入口查看附近校区，也可直接搜店名。')}}</view>
           <view wx:if="{{!showNearby && campusChoices.length === 1}}" class="campus-menu-empty">暂无已开通校区，仍可直接搜店名。</view>
-          <view wx:if="{{offerAutoCheck}}" class="campus-auto-check">
-            <view class="campus-auto-copy"><view class="campus-auto-title">回访时自动确认附近校区</view><view class="campus-menu-note">仅在前台检查，不会自动切换</view></view>
-            <switch color="#B54A21" checked="{{autoCheckEnabled}}" bindchange="setAutoCheck" aria-label="回访时自动确认附近校区" />
-          </view>
         </view>
       </view>
     </view>
@@ -62,6 +58,20 @@
 
 <view class="page home-page">
   <nickname-welcome wx:if="{{!forwardingStore}}" class="buyer-welcome"></nickname-welcome>
+  <view wx:if="{{showNearby && !searched && !forwardingStore}}" class="nearby-stores card">
+    <view class="nearby-stores-title">附近现在能下单吗？</view>
+    <view wx:if="{{nearbyState === 'ready'}}" class="nearby-stores-note">附近校区有店铺正在接单 · 本楼能否配送以店铺页面为准</view>
+    <view wx:elif="{{nearbyState === 'empty'}}" class="nearby-stores-note">{{nearbyChecked && campusChoices.length ? '附近校区暂没有可接单的店铺，可以按店名搜索。' : '附近暂没有可接单的店铺，可以按店名搜索。'}}</view>
+    <view wx:elif="{{nearbyState === 'checking'}}" class="nearby-stores-note">正在检查附近校区的营业店铺…</view>
+    <view wx:elif="{{nearbyState === 'no-directory'}}" class="nearby-stores-note">暂没有可用于定位推荐的校区，可以直接搜店。</view>
+    <view wx:else class="nearby-stores-note">{{nearbyState === 'error' ? '暂时无法确认附近店铺，可以重试或搜店。' : '开启模糊定位后，每次打开都会检查，不会自动切换校区。'}}</view>
+    <button wx:if="{{!nearbyStores.length && nearbyState !== 'checking' && nearbyState !== 'no-directory'}}" class="nearby-stores-action" data-menu="no" bindtap="findNearby">{{nearbyState === 'empty' || nearbyState === 'error' ? '重新检查' : '定位查附近小店'}} ›</button>
+    <view class="nearby-shop" wx:for="{{nearbyStores}}" wx:key="_id" data-id="{{item._id}}" bindtap="openStore" aria-role="button">
+      <view class="nearby-shop-logo">{{item.logoEmoji || '🏪'}}</view>
+      <view class="nearby-shop-copy"><view class="nearby-shop-name">{{item.name}}</view><view class="nearby-stores-note">{{item.campusLabel}}</view></view>
+      <text class="nearby-shop-badge">可接单 ›</text>
+    </view>
+  </view>
   <view class="quick-tip card">
     <view class="tip-icon">💬</view>
     <view class="tip-content">
