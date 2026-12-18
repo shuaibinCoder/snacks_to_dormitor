@@ -53,16 +53,16 @@ function getPendingCheckout() {
   const saved = wx.getStorageSync(cacheKey('snacks_pending_checkout'))
   return saved && saved.source === namespace() ? saved : null
 }
-function saveCheckoutAttempt(order) {
+function saveCheckoutAttempt(order, rememberAddress = false) {
   const pending = getPendingCheckout()
   if (!pending || pending.requestId !== order.requestId) throw new Error('待结算数据已变化，请重新进入结算页')
-  wx.setStorageSync(cacheKey('snacks_pending_checkout'), { ...pending, attempt: order })
+  wx.setStorageSync(cacheKey('snacks_pending_checkout'), { ...pending, attempt: order, rememberAddress: rememberAddress === true })
 }
 /** Only clear an attempt after the server definitively rejected it before creation. */
 function clearCheckoutAttempt(requestId) {
   const pending = getPendingCheckout()
   if (!pending || pending.requestId !== requestId) return
-  const { attempt, ...draft } = pending
+  const { attempt, rememberAddress, ...draft } = pending
   wx.setStorageSync(cacheKey('snacks_pending_checkout'), draft)
 }
 function clearPendingCheckout() { wx.removeStorageSync(cacheKey('snacks_pending_checkout')) }

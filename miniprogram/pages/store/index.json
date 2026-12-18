@@ -1,4 +1,5 @@
 {
   "navigationBarTitleText": "店铺",
-  "enablePullDownRefresh": true
+  "enablePullDownRefresh": true,
+  "usingComponents": { "nickname-welcome": "/components/nickname-welcome/index" }
 }

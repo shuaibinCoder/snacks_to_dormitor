@@ -13,21 +13,29 @@
       <view wx:elif="{{deliveryScope.ready}}"><text class="checkout-scope-title">仅配送</text> {{deliveryScope.campusLabel}} · {{deliveryBuildings}}</view>
       <view wx:else>店铺暂不能接单 <text class="checkout-scope-action" bindtap="backToStore">返回店铺 ›</text></view>
     </view>
+    <view wx:if="{{attemptLocked}}" class="checkout-address-warning">上次提交结果待确认。请查看订单，或按原信息重试。</view>
+    <view wx:if="{{deliveryManaged && !isPickup && !attemptLocked}}" class="checkout-address-book">
+      <picker wx:if="{{addressChoices.length > 1}}" range="{{addressChoices}}" value="{{addressIndex}}" bindchange="selectAddress" disabled="{{deliveryLoading || !!deliveryError || submitting}}">
+        <view class="checkout-address-pick">{{addressIndex ? addressChoices[addressIndex] : '选择可送达的常用地址'}} ›</view>
+      </picker>
+      <button class="checkout-address-manage" bindtap="manageAddresses" disabled="{{submitting}}">管理常用地址 ›</button>
+    </view>
+    <view wx:if="{{deliveryManaged && !isPickup && !attemptLocked && addressError}}" class="checkout-address-warning" bindtap="retryAddresses">常用地址暂不可用，可手填或点击重试。</view>
     <view wx:if="{{addressNotice && !isPickup}}" class="checkout-address-warning">{{addressNotice}}</view>
-    <view class="form-row"><text class="form-label">联系人</text><input class="form-input" placeholder="怎么称呼你" value="{{contactName}}" data-field="contactName" bindinput="onField" /></view>
-    <view class="form-row"><text class="form-label">手机号</text><input class="form-input" type="number" maxlength="11" placeholder="方便商家联系" value="{{phone}}" data-field="phone" bindinput="onField" /></view>
-    <view class="form-row"><text class="form-label">交付方式</text><picker class="picker" range="{{methods}}" value="{{methodIndex}}" bindchange="onMethod"><view>{{methods[methodIndex]}} <text>›</text></view></picker></view>
+    <view class="form-row"><text class="form-label">联系人</text><input class="form-input" placeholder="怎么称呼你" maxlength="100" disabled="{{attemptLocked || submitting}}" value="{{contactName}}" data-field="contactName" bindinput="onField" /></view>
+    <view class="form-row"><text class="form-label">手机号</text><input class="form-input" type="number" maxlength="11" disabled="{{attemptLocked || submitting}}" placeholder="方便商家联系" value="{{phone}}" data-field="phone" bindinput="onField" /></view>
+    <view class="form-row"><text class="form-label">交付方式</text><picker class="picker" range="{{methods}}" disabled="{{attemptLocked || submitting || deliveryLoading}}" value="{{methodIndex}}" bindchange="onMethod"><view>{{methods[methodIndex]}} <text>›</text></view></picker></view>
     <block wx:if="{{deliveryManaged}}">
       <view wx:if="{{isPickup && deliveryScope.pickupPoint}}" class="checkout-pickup"><text>自取地点</text><view>{{deliveryScope.campusLabel}} · {{deliveryScope.baseBuildingName}} · {{deliveryScope.pickupPoint}}</view></view>
       <block wx:elif="{{!isPickup}}">
-        <picker range="{{buildingOptions}}" range-key="name" value="{{buildingIndex}}" disabled="{{deliveryLoading || buildingOptions.length < 2}}" bindchange="onBuilding">
+        <picker range="{{buildingOptions}}" range-key="name" value="{{buildingIndex}}" disabled="{{attemptLocked || submitting || deliveryLoading || !!deliveryError || buildingOptions.length < 2}}" bindchange="onBuilding">
           <view class="form-row"><text class="form-label">收货楼栋</text><view class="picker">{{deliveryBuildingName || '请选择可送达的楼栋'}} <text>›</text></view></view>
         </picker>
-        <view class="form-row"><text class="form-label">楼层/交接点</text><input class="form-input" maxlength="100" placeholder="如：3 楼 307 / 三楼楼梯口" value="{{location}}" data-field="location" bindinput="onField" /></view>
-        <view class="checkout-remember"><text>在本机记住本次收货地址</text><switch color="#B54A21" checked="{{rememberAddress}}" bindchange="onRememberAddress" /></view>
+        <view class="form-row"><text class="form-label">楼层/交接点</text><input class="form-input" maxlength="100" disabled="{{attemptLocked || submitting}}" placeholder="如：3 楼 307 / 三楼楼梯口" value="{{location}}" data-field="location" bindinput="onField" /></view>
+        <view class="checkout-remember"><text>下单后保存为常用地址</text><switch color="#B54A21" checked="{{rememberAddress}}" disabled="{{attemptLocked || submitting}}" bindchange="onRememberAddress" /></view>
       </block>
     </block>
-    <view wx:else class="form-row"><text class="form-label">送达位置</text><input class="form-input" placeholder="如：3 楼 307" value="{{location}}" data-field="location" bindinput="onField" /></view>
+    <view wx:else class="form-row"><text class="form-label">送达位置</text><input class="form-input" placeholder="如：3 楼 307" disabled="{{attemptLocked || submitting}}" value="{{location}}" data-field="location" bindinput="onField" /></view>
   </view>
 
   <view class="card order-card">
@@ -40,7 +48,7 @@
     <view class="total-row">合计 <text>¥{{total}}</text></view>
   </view>
 
-  <view class="card note-card"><text class="note-label">订单备注</text><input class="note-input" placeholder="口味、交付时间等告诉商家" value="{{note}}" data-field="note" bindinput="onField" /></view>
+  <view class="card note-card"><text class="note-label">订单备注</text><input class="note-input" placeholder="口味、交付时间等告诉商家" disabled="{{attemptLocked || submitting}}" value="{{note}}" data-field="note" bindinput="onField" /></view>
 
   <view class="safe-note">提交订单代表同意由商家提供商品及配送服务；平台不代收款。</view>
 </view>

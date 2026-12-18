@@ -17,6 +17,7 @@
       <view class="category {{activeCategory === item ? 'active' : ''}}" wx:for="{{categories}}" wx:key="*this" data-category="{{item}}" bindtap="selectCategory">{{item}}</view>
     </scroll-view>
     <scroll-view class="products" scroll-y enhanced show-scrollbar="{{false}}">
+      <nickname-welcome class="buyer-welcome"></nickname-welcome>
       <view wx:if="{{deliveryManaged}}" class="store-delivery-scope">
         <view wx:if="{{store.deliveryScope.ready}}"><text class="store-delivery-title">仅配送</text> {{store.deliveryScope.campusLabel}} · {{deliveryBuildings}}<view wx:if="{{store.deliveryScope.pickupPoint}}" class="store-delivery-sub">可自取：{{store.deliveryScope.baseBuildingName}} · {{store.deliveryScope.pickupPoint}}</view></view>
         <view wx:else>店铺暂未配置配送范围，暂不能下单</view>

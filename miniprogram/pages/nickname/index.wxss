@@ -1,0 +1,13 @@
+.nickname-head { padding:34rpx 28rpx; background:linear-gradient(140deg,#ffeddb,#fffaf1); text-align:center; }
+.nickname-avatar { margin:0 auto 20rpx; background:#fff; border-radius:32rpx; width:96rpx; height:96rpx; line-height:96rpx; font-size:48rpx; }
+.nickname-title { font-weight:850; font-size:38rpx; }
+.nickname-subtitle, .nickname-hint { margin-top:10rpx; color:#6e6156; font-size:24rpx; line-height:1.6; }
+.nickname-form { margin:22rpx 0; padding:28rpx; }
+.nickname-label { margin-bottom:14rpx; font-weight:750; }
+.nickname-input { box-sizing:border-box; height:86rpx; padding:0 20rpx; border:1rpx solid #e9ded2; background:#fbf8f4; border-radius:16rpx; font-size:30rpx; }
+.nickname-options { display:flex; flex-wrap:wrap; gap:12rpx; margin:18rpx 0 8rpx; }
+.nickname-option { display:inline-flex; align-items:center; justify-content:center; width:auto !important; min-height:64rpx; padding:0 20rpx; border-radius:40rpx; color:#8a3b1f; background:#fff0e4; font-size:24rpx; }
+.wechat-option { color:#20583a; background:#e9f5e9; }
+.nickname-error { color:#a23820; font-size:24rpx; margin-top:14rpx; }
+.nickname-save { width:100% !important; }
+.nickname-skip { display:flex; align-items:center; justify-content:center; width:100%; min-height:82rpx; margin-top:10rpx; color:#6a584a; }

@@ -1,11 +1,12 @@
 const api = require('../../utils/api')
 const backend = require('../../utils/backend')
 const { PLATFORM_ROLE_NAMES, decorateApplication } = require('../../utils/roles')
+const { getBuyerProfile } = require('../../utils/buyer-account')
 const { refreshUnreadBadge } = require('../../utils/notifications')
 
 Page({
-  data: { profile: {}, identity: null, myStore: null, application: null, platformRoleName: '', unreadCount: 0, backendLabel: '' },
-  onShow() { this.loadData() },
+  data: { nickname: '', identity: null, myStore: null, application: null, platformRoleName: '', unreadCount: 0, backendLabel: '' },
+  onShow() { return this.loadData() },
   async loadData() {
     if (this._loading) return
     this._loading = true
@@ -13,13 +14,13 @@ Page({
       try { await backend.ready(); this.setData({ backendLabel: backend.label() }) } catch (error) {
         this.setData({ backendLabel: '启动尚未完成' })
       }
-      const [identityResult, unreadResult] = await Promise.allSettled([
-        api.request('getMyIdentity'), api.request('getUnreadNotificationCount')
+      const [identityResult, unreadResult, profileResult] = await Promise.allSettled([
+        api.request('getMyIdentity'), api.request('getUnreadNotificationCount'), getBuyerProfile()
       ])
       if (identityResult.status === 'fulfilled') {
         const identity = identityResult.value
         this.setData({
-          profile: api.getProfile() || {}, identity, myStore: identity.store || null,
+          identity, myStore: identity.store || null,
           application: decorateApplication(identity.merchantApplication),
           platformRoleName: PLATFORM_ROLE_NAMES[identity.platformRole] || ''
         })
@@ -27,12 +28,15 @@ Page({
         this.setData({ identity: null, myStore: null, application: null, platformRoleName: '' })
         wx.showToast({ title: backend.errorDetail(identityResult.reason), icon: 'none' })
       }
-      this.setData({ unreadCount: unreadResult.status === 'fulfilled' ? Number(unreadResult.value.total || 0) : 0 })
+      this.setData({ unreadCount: unreadResult.status === 'fulfilled' ? Number(unreadResult.value.total || 0) : 0,
+        ...(profileResult.status === 'fulfilled' ? { nickname: profileResult.value.nickname } : {}) })
       refreshUnreadBadge()
     } finally {
       this._loading = false
     }
   },
+  editNickname() { wx.navigateTo({ url: '/pages/nickname/index' }) },
+  goAddresses() { wx.navigateTo({ url: '/pages/addresses/index' }) },
   goMessages() { wx.navigateTo({ url: '/pages/messages/index' }) },
   goOrders() { wx.switchTab({ url: '/pages/orders/index' }) },
   goMerchant() {

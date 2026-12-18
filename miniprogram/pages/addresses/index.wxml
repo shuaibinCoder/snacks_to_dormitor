@@ -1,0 +1,31 @@
+<view class="page address-page">
+  <view class="address-privacy">常用地址随微信账号同步。商家收到的是本单的收货信息，不会看到整个地址簿。</view>
+  <view wx:if="{{loading}}" class="address-state card">正在读取常用地址…</view>
+  <view wx:elif="{{error}}" class="address-state card" bindtap="loadAddresses">{{error}} 点击重试 ›</view>
+  <view wx:elif="{{unsupported}}" class="address-state card">当前后端不支持宿舍地址管理。</view>
+  <block wx:else>
+    <view wx:if="{{legacy.length}}" class="card address-card legacy-addresses">
+      <view class="address-label">发现本机旧地址</view>
+      <view class="address-contact">只在你确认后导入，不会覆盖已有云端地址。</view>
+      <view wx:for="{{legacy}}" wx:key="id" class="legacy-address-row">
+        <view class="legacy-detail"><view>{{item.label || '旧宿舍地址'}}</view><text>{{item.location}}</text></view>
+        <button class="address-action" data-id="{{item.id}}" bindtap="importAddress">确认导入</button>
+      </view>
+      <button class="address-action delete-address" bindtap="discardLegacy">不导入</button>
+    </view>
+    <view wx:if="{{!addresses.length}}" class="address-state card"><view class="address-empty-icon">📍</view><view class="address-empty-title">还没有常用地址</view><view>可以先存一个宿舍交接点，也可以下单时再填。</view></view>
+    <view wx:for="{{addresses}}" wx:key="id" class="card address-card">
+      <view class="address-summary">
+        <view class="address-label">{{item.label}}</view><text wx:if="{{item.id === defaultId}}" class="address-default">默认</text>
+      </view>
+      <view class="address-detail">{{item.location}}</view>
+      <view class="address-contact">{{item.contactName}} · {{item.phone}}</view>
+      <view class="address-actions">
+        <button wx:if="{{item.id !== defaultId}}" class="address-action make-default" data-id="{{item.id}}" disabled="{{changing}}" bindtap="makeDefault">设为默认</button>
+        <button class="address-action" data-id="{{item.id}}" bindtap="editAddress">编辑</button>
+        <button class="address-action delete-address" data-id="{{item.id}}" disabled="{{changing}}" bindtap="deleteAddress">删除</button>
+      </view>
+    </view>
+    <view class="fixed-bottom"><button class="primary-btn add-address" bindtap="addAddress">＋ 新增收货地址</button></view>
+  </block>
+</view>

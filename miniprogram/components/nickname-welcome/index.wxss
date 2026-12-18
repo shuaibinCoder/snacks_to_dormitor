@@ -1,0 +1,10 @@
+.welcome { display:flex; gap:18rpx; padding:22rpx; margin:0 0 22rpx; border:1rpx solid #f2ddc9; border-radius:24rpx; background:#fff8ee; color:#3e2c24; }
+.welcome-icon { flex-shrink:0; width:56rpx; height:56rpx; border-radius:16rpx; background:#ffebd4; display:flex; align-items:center; justify-content:center; font-size:28rpx; }
+.welcome-main { flex:1; min-width:0; }
+.welcome-title { font-size:28rpx; font-weight:800; }
+.welcome-copy { margin-top:6rpx; color:#735b4c; font-size:23rpx; line-height:1.5; }
+.welcome-actions { display:flex; flex-wrap:wrap; gap:12rpx; margin-top:14rpx; }
+.welcome-actions button { display:inline-flex; align-items:center; justify-content:center; width:auto !important; margin:0; padding:0 18rpx; min-height:62rpx; border-radius:30rpx; font-size:23rpx; line-height:normal; }
+.welcome-actions button::after { border:0; }
+.welcome-primary { background:#a33d1b; color:#fff; font-weight:700; }
+.welcome-secondary { background:#fff; color:#6b4e3b; }

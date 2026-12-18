@@ -1,0 +1,5 @@
+.address-caption { color:#6d6055; font-size:24rpx; line-height:1.55; margin:0 0 12rpx; overflow-wrap:anywhere; }
+.address-form { padding:18rpx 24rpx; margin:0 0 22rpx; }
+.address-picker { flex:1; overflow-wrap:anywhere; text-align:right; color:#594f46; font-size:26rpx; }
+.address-error { color:#a63c26; font-size:24rpx; margin:12rpx 0; line-height:1.5; }
+.save-address { width:100% !important; margin-top:22rpx; }

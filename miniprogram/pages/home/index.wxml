@@ -61,6 +61,7 @@
 </view>
 
 <view class="page home-page">
+  <nickname-welcome wx:if="{{!forwardingStore}}" class="buyer-welcome"></nickname-welcome>
   <view class="quick-tip card">
     <view class="tip-icon">💬</view>
     <view class="tip-content">

@@ -1,0 +1,25 @@
+<view class="page">
+  <view wx:if="{{fatalError}}" class="card address-form"><view class="address-error" bindtap="openAddress">{{fatalError}} · 点击重试 ›</view></view>
+  <block wx:else>
+    <view wx:if="{{importing}}" class="address-caption">检查旧地址并补齐联系人和手机号，确认后才会上传。</view>
+    <view class="address-caption">填写宿舍交接点即可。地址用于配送，不会修改首页正在浏览的校区。</view>
+    <view class="card address-form">
+      <view wx:if="{{addressLabel && !buildingIndex}}" class="address-caption">原地址：{{addressLabel}}</view>
+      <picker disabled="{{saving || campusLoading || campusOptions.length < 2}}" range="{{campusOptions}}" range-key="label" value="{{campusIndex}}" bindchange="changeCampus">
+        <view class="form-row"><text class="form-label">收货校区</text><view class="address-picker">{{campusLoading ? '正在加载…' : campusOptions[campusIndex].label}} ›</view></view>
+      </picker>
+      <view wx:if="{{campusError}}" class="address-error" bindtap="loadCampuses">{{campusError}} ›</view>
+      <view wx:elif="{{!campusLoading && campusOptions.length < 2}}" class="address-caption">暂无已开通的校区。</view>
+      <picker disabled="{{saving || buildingLoading || buildingOptions.length < 2}}" range="{{buildingOptions}}" range-key="name" value="{{buildingIndex}}" bindchange="changeBuilding">
+        <view class="form-row"><text class="form-label">收货楼栋</text><view class="address-picker">{{buildingLoading ? '正在加载…' : buildingOptions[buildingIndex].name}} ›</view></view>
+      </picker>
+      <view wx:if="{{buildingError}}" class="address-error" bindtap="retryBuildings">{{buildingError}} ›</view>
+      <view wx:elif="{{campusIndex && !buildingLoading && buildingOptions.length < 2}}" class="address-caption">该校区暂无可选楼栋。</view>
+      <view class="form-row"><text class="form-label">楼层/交接点</text><input class="form-input" aria-label="楼层或交接点" placeholder="如：3 楼楼梯口" maxlength="100" value="{{location}}" data-field="location" disabled="{{saving}}" bindinput="onField" /></view>
+      <view class="form-row"><text class="form-label">收货联系人</text><input class="form-input" aria-label="收货联系人" placeholder="商家怎么称呼你" maxlength="100" value="{{contactName}}" data-field="contactName" disabled="{{saving}}" bindinput="onField" /></view>
+      <view class="form-row"><text class="form-label">手机号</text><input class="form-input" aria-label="手机号" placeholder="用于本单配送联络" type="number" maxlength="11" value="{{phone}}" data-field="phone" disabled="{{saving}}" bindinput="onField" /></view>
+    </view>
+    <view wx:if="{{error}}" class="address-error">{{error}}</view>
+    <button class="primary-btn save-address" disabled="{{saving}}" loading="{{saving}}" bindtap="submit">{{importing ? '确认导入地址' : '保存收货地址'}}</button>
+  </block>
+</view>

@@ -1,0 +1,27 @@
+<view class="page">
+  <view class="nickname-head card">
+    <view class="nickname-avatar" aria-hidden="true">🍪</view>
+    <view class="nickname-title">给自己起个昵称</view>
+    <view class="nickname-subtitle">昵称随微信账号同步，不会作为收货联系人。</view>
+  </view>
+  <view wx:if="{{loading}}" class="card nickname-form">正在读取昵称…</view>
+  <view wx:elif="{{loadError}}" class="card nickname-form" bindtap="loadNickname">{{loadError}} · 点击重试 ›</view>
+  <form wx:else bindsubmit="submitWechat">
+    <view class="card nickname-form">
+      <view class="nickname-label">我的昵称</view>
+      <input wx:if="{{wechatMode}}" class="nickname-input" aria-label="微信昵称" name="nickname" type="nickname" value="{{draft}}" placeholder="点键盘推荐栏选择微信昵称" maxlength="24" disabled="{{saving}}" focus="{{focusing}}" bindinput="onInput" bindblur="onBlur" bindnicknamereview="onNicknameReview" />
+      <input wx:else class="nickname-input" aria-label="我的昵称" name="nickname" type="text" value="{{draft}}" placeholder="留空则使用默认昵称" maxlength="24" disabled="{{saving}}" bindinput="onInput" />
+      <view class="nickname-options">
+        <button wx:if="{{wechatMode}}" class="nickname-option" bindtap="useManualNickname">改为手动填写</button>
+        <button wx:elif="{{wechatInput}}" class="nickname-option wechat-option" bindtap="useWechatNickname">用微信昵称</button>
+        <button class="nickname-option default-option" loading="{{suggesting}}" disabled="{{saving || suggesting}}" bindtap="changeDefault">换个可爱昵称</button>
+      </view>
+      <view wx:if="{{wechatMode}}" class="nickname-hint">从微信键盘的推荐栏选择昵称。如未看到推荐，也可以切回手动填写。</view>
+      <view wx:else class="nickname-hint">可自定义昵称。留空保存时会继续使用默认昵称。</view>
+      <view wx:if="{{error}}" class="nickname-error">{{error}}</view>
+    </view>
+    <button wx:if="{{wechatMode}}" class="primary-btn nickname-save" form-type="submit" loading="{{saving}}" disabled="{{saving}}">保存昵称</button>
+    <button wx:else class="primary-btn nickname-save" bindtap="submitManual" loading="{{saving}}" disabled="{{saving}}">保存昵称</button>
+    <button wx:if="{{welcome}}" class="nickname-skip" bindtap="skip">先用默认昵称</button>
+  </form>
+</view>

@@ -1,0 +1,20 @@
+.address-privacy { margin:0 0 20rpx; padding:18rpx 22rpx; background:#fff1e4; border-radius:18rpx; color:#735540; font-size:24rpx; line-height:1.55; }
+.address-card { padding:24rpx; margin-bottom:20rpx; }
+.address-state { padding:40rpx 28rpx; text-align:center; color:#695e54; font-size:26rpx; line-height:1.65; }
+.address-empty-icon { font-size:54rpx; }
+.address-empty-title { color:#32261e; font-weight:800; font-size:31rpx; margin:8rpx 0; }
+.address-summary { display:flex; align-items:flex-start; gap:12rpx; }
+.address-label { font-size:29rpx; font-weight:800; line-height:1.45; overflow-wrap:anywhere; }
+.address-default { flex-shrink:0; color:#8e3b20; background:#ffead8; border-radius:16rpx; font-size:21rpx; padding:5rpx 12rpx; }
+.address-detail { font-size:27rpx; margin-top:10rpx; overflow-wrap:anywhere; }
+.address-contact { font-size:24rpx; color:#6b6057; line-height:1.5; margin-top:12rpx; overflow-wrap:anywhere; }
+.address-actions { display:flex; gap:12rpx; flex-wrap:wrap; justify-content:flex-end; margin-top:16rpx; }
+.address-action { display:inline-flex; align-items:center; justify-content:center; width:auto !important; min-height:64rpx; padding:0 18rpx; border-radius:36rpx; background:#f5f2ee; color:#5d4d41; font-size:24rpx; }
+.make-default { margin-right:auto; background:#fff1e4; color:#913c1e; }
+.delete-address { color:#9c3c2c; }
+.add-address { width:100% !important; }
+
+.legacy-addresses { border:1rpx solid #f0dbc6; background:#fffbf5; }
+.legacy-address-row { display:flex; gap:12rpx; padding:12rpx 0; align-items:center; }
+.legacy-detail { flex:1; min-width:0; overflow-wrap:anywhere; font-size:24rpx; }
+.legacy-detail text { color:#6b6057; }

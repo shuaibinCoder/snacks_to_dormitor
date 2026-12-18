@@ -12,7 +12,7 @@ const AUTO_CHECK_KEY = 'snacks_home_campus_auto_check'
 
 Page({
   data: {
-    query: '', stores: [], loading: true, searched: false, loadError: false,
+    forwardingStore: false, query: '', stores: [], loading: true, searched: false, loadError: false,
     campusId: '', campusLabel: '选择校区', campusChoices: [], campusMenuOpen: false,
     showNearby: false, locating: false, nearbyChecked: false, nearbyRadiusKm: NEARBY_CAMPUS_RADIUS_KM,
     autoCheckEnabled: false, offerAutoCheck: false, missingLastCampus: false, suggestCampusSwitch: false
@@ -20,11 +20,14 @@ Page({
 
   onLoad(options = {}) {
     if (options.storeId) {
-      wx.navigateTo({ url: `/pages/store/index?id=${encodeURIComponent(options.storeId)}` })
+      this.setData({ forwardingStore: true })
+      wx.navigateTo({ url: `/pages/store/index?id=${encodeURIComponent(options.storeId)}`,
+        fail: () => this.setData({ forwardingStore: false }) })
     }
   },
 
   onShow() {
+    if (this.data.forwardingStore && this._hidden) this.setData({ forwardingStore: false })
     const returningAfterLongAway = this._hiddenAt != null && Date.now() - this._hiddenAt >= AWAY_FOR_AUTO_CHECK_MS
     this._autoCheckOnRefresh = !this._hasShown || returningAfterLongAway
     this._hasShown = true

@@ -109,9 +109,8 @@ test('结算超时重试恢复原请求和授权，内容变化阻断且成功�
   app.globalData.backendProvider = 'cloudrun'
   const pending = backend.savePendingCheckout({ store: { _id: 'cr_store', deliveryFee: 0 }, items: [{ _id: 'cr_product', price: 500, quantity: 2 }] })
   api.saveProfile({ contactName: '测试同学', phone: '13800000000', location: '历史自由文本' })
-  wx.setStorageSync(backend.cacheKey('snacks_checkout_dorm_address'), {
-    deliveryCampusId: 'school', deliveryBuildingId: 'dorm', location: '101门口', label: '测试大学 · 1号楼'
-  })
+  const address = { id: 'dorm-address', deliveryCampusId: 'school', deliveryBuildingId: 'dorm', location: '101门口', label: '测试大学 · 1号楼', contactName: '测试同学', phone: '13800000000' }
+  const addressWrites = []
   let authorizations = 0
   const requests = [], redirects = [], toasts = []
   wx.showToast = value => toasts.push(value.title)
@@ -121,6 +120,11 @@ test('结算超时重试恢复原请求和授权，内容变化阻断且成功�
     if (data.action === 'getStoreDelivery') return { statusCode: 200, data: { success: true, data: {
       ready: true, campusId: 'school', campusLabel: '测试大学', buildings: [{ _id: 'dorm', name: '1号楼' }], deliveryFee: 0
     } } }
+    if (data.action === 'listBuyerAddresses') return { statusCode: 200, data: { success: true, data: { defaultId: address.id, addresses: [address] } } }
+    if (data.action === 'saveBuyerAddress') {
+      addressWrites.push(data.address)
+      return { statusCode: 200, data: { success: true, data: address } }
+    }
     requests.push(JSON.parse(JSON.stringify(data)))
     assert.equal(backend.getPendingCheckout().attempt.requestId, pending.requestId)
     if (requests.length === 1) throw new Error('timeout')
@@ -137,6 +141,7 @@ test('结算超时重试恢复原请求和授权，内容变化阻断且成功�
         if (name === '../../utils/constants') return require('../miniprogram/utils/constants')
         if (name === '../../utils/format') return require('../miniprogram/utils/format')
         if (name === '../../utils/dorm-delivery') return require('../miniprogram/utils/dorm-delivery')
+        if (name === '../../utils/buyer-account') return require('../miniprogram/utils/buyer-account')
         if (name === '../../utils/notifications') return {
           primeNotificationConfig: async () => ({ enabled: true, templateId: 'current-template' }),
           requestSharedSubscription: () => { authorizations++; return Promise.resolve({ permission: 'ACCEPT', grantId: 'cr_grant' }) }
@@ -150,6 +155,8 @@ test('结算超时重试恢复原请求和授权，内容变化阻断且成功�
     return page
   }
   const first = await loadPage()
+  assert.equal(first.data.contactName, '测试同学')
+  first.onRememberAddress({ detail: { value: true } })
   await first.submitOrder()
   assert.equal(requests.length, 1)
   assert.equal(backend.getPendingCheckout().attempt.buyerNotificationGrantId, 'cr_grant')
@@ -161,11 +168,17 @@ test('结算超时重试恢复原请求和授权，内容变化阻断且成功�
   api.saveProfile({ contactName: '其他联系人', phone: '13900000000', location: '其他位置' })
   const retry = await loadPage()
   assert.equal(retry.data.contactName, '测试同学')
+  assert.equal(retry.data.rememberAddress, true)
+  assert.equal(retry.data.attemptLocked, true)
+  retry.onField({ currentTarget: { dataset: { field: 'location' } }, detail: { value: '错误的地址' } })
+  assert.equal(retry.data.location, '101门口')
   await retry.submitOrder()
   assert.equal(authorizations, 1)
   assert.deepEqual(requests[1], requests[0])
   assert.equal(backend.getPendingCheckout(), null)
   assert.match(redirects[0], /id=cr_created.*backend=cloudrun/)
+  assert.equal(addressWrites.length, 1)
+  assert.equal(addressWrites[0].contactName, '测试同学')
 })
 test('响应返回前会话被意外改变时拒绝旧响应且不重发', async () => {
   let release

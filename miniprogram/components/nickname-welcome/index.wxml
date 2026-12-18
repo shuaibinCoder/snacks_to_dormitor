@@ -1,0 +1,11 @@
+<view wx:if="{{visible}}" class="welcome">
+  <view class="welcome-icon" aria-hidden="true">👋</view>
+  <view class="welcome-main">
+    <view class="welcome-title">你好，{{nickname}}</view>
+    <view class="welcome-copy">这是送你的昵称，也可以换一个喜欢的。</view>
+    <view class="welcome-actions">
+      <button class="welcome-primary" bindtap="editNickname">设置昵称</button>
+      <button class="welcome-secondary" bindtap="useDefault">就用这个</button>
+    </view>
+  </view>
+</view>

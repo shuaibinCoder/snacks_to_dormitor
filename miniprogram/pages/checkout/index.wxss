@@ -21,3 +21,7 @@
 .checkout-pickup text { font-weight:700; }
 .checkout-remember { display:flex; align-items:center; justify-content:space-between; gap:20rpx; margin-top:10rpx; color:#6b5b50; font-size:24rpx; }
 .checkout-remember switch { transform:scale(.78); transform-origin:right center; }
+.checkout-address-book { display:flex; flex-wrap:wrap; align-items:center; gap:10rpx 16rpx; margin:8rpx 0 12rpx; }
+.checkout-address-book picker { flex:1; min-width:220rpx; }
+.checkout-address-pick { padding:14rpx; border-radius:14rpx; color:#763c23; background:#fff4e8; font-size:24rpx; line-height:1.45; overflow-wrap:anywhere; }
+.checkout-address-manage { display:inline-flex; align-items:center; justify-content:center; width:auto !important; min-height:64rpx; color:#874321; font-size:23rpx; }
